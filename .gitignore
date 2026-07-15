@@ -1,0 +1,32 @@
+# Video data (qua nang cho git) - de tren Drive
+*.mp4
+*.mov
+*.mkv
+*.avi
+*.webm
+*.m4v
+NGHI/
+POSE/
+TAP/
+ver2/
+
+# Ket qua chay
+outputs/segments_*/
+outputs/*.png
+outputs/*_segments.csv
+outputs/*_segments.json
+outputs/build_log*.txt
+outputs/train_log*.txt
+outputs/segment_*log*.txt
+outputs/review_candidates.csv
+
+# Goi phan phoi
+gympose_source.zip
+
+# Python
+__pycache__/
+*.pyc
+
+# Backup model cu
+models/*_backup.joblib
+.claude/
