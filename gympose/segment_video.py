@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import subprocess
 import time
 import warnings
@@ -69,6 +70,9 @@ def process_one(src, pipeline, feat_cols, args):
         # --- thu muc dau ra (dat ten theo file GOC) ---
         out_base = Path(args.out) if getattr(args, "out", None) else C.OUTPUTS_DIR
         out_root = out_base / f"segments_{src.stem}"
+        # xoa ket qua cu cua video nay (tranh tich luy clip trung khi chay lai)
+        if out_root.exists():
+            shutil.rmtree(out_root, ignore_errors=True)
         for lab in C.CLASSES:
             (out_root / lab).mkdir(parents=True, exist_ok=True)
 
