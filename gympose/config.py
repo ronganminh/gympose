@@ -8,9 +8,9 @@ ROOT = Path(__file__).resolve().parent.parent          # .../VIDEO
 #   os.environ["GYMPOSE_DATA"] = "/content/drive/MyDrive/gym_data"
 DATA_ROOT = Path(os.environ.get("GYMPOSE_DATA", ROOT))
 DATA_DIRS = {                                            # nhan -> danh sach thu muc data
-    "NGHI": [DATA_ROOT / "NGHI", DATA_ROOT / "ver2" / "nghi2"],
-    "POSE": [DATA_ROOT / "POSE", DATA_ROOT / "ver2" / "pose2"],
-    "TAP":  [DATA_ROOT / "TAP",  DATA_ROOT / "ver2" / "tap2"],
+    "NGHI": [DATA_ROOT / "NGHI", DATA_ROOT / "ver2" / "nghi2", DATA_ROOT / "ver3" / "NGHI"],
+    "POSE": [DATA_ROOT / "POSE", DATA_ROOT / "ver2" / "pose2", DATA_ROOT / "ver3" / "POSE"],
+    "TAP":  [DATA_ROOT / "TAP",  DATA_ROOT / "ver2" / "tap2",  DATA_ROOT / "ver3" / "TAP"],
 }
 MODELS_DIR = ROOT / "models"
 OUTPUTS_DIR = ROOT / "outputs"
