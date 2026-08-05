@@ -37,15 +37,20 @@ warnings.filterwarnings("ignore")           # bo warning sklearn/ultralytics cho
 os.environ.setdefault("YOLO_VERBOSE", "False")
 
 
-def cut_segment(src: Path, start: float, end: float, dst: Path):
-    """Cat [start,end] (giay) tu src -> dst, re-encode de cat chinh xac bien."""
+def cut_segment(src: Path, start: float, end: float, dst: Path, audio: bool = True):
+    """Cat [start,end] (giay) tu src -> dst, re-encode de cat chinh xac bien.
+
+    audio=True: giu tieng (de dang video). Re-encode AAC chu KHONG '-c:a copy',
+    vi -ss cat giua khung audio nen copy hay lech tieng o dau doan.
+    Video khong co san audio thi ffmpeg tu bo qua, khong loi."""
     dur = max(0.1, end - start)
     cmd = [
         "ffmpeg", "-y", "-v", "error",
         "-ss", f"{start:.3f}", "-i", str(src), "-t", f"{dur:.3f}",
         "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-        "-an", str(dst),
     ]
+    cmd += ["-c:a", "aac", "-b:a", "128k"] if audio else ["-an"]
+    cmd.append(str(dst))
     subprocess.run(cmd, check=True)
 
 
@@ -95,7 +100,8 @@ def process_one(src, pipeline, feat_cols, args):
                         f"_conf{s['confidence']:.2f}.mp4")
                 dst = out_root / s["label"] / name
                 try:
-                    cut_segment(local, s["start_sec"], s["end_sec"], dst)
+                    cut_segment(local, s["start_sec"], s["end_sec"], dst,
+                                audio=not getattr(args, "no_audio", False))
                 except subprocess.CalledProcessError as e:
                     print(f"   loi cat doan {i} ({s['label']}): {e}", flush=True)
     finally:
@@ -256,6 +262,8 @@ def main():
     ap.add_argument("--max-frames", type=int, default=None,
                     help="gioi han so frame xu ly (de thu nhanh)")
     ap.add_argument("--no-cut", action="store_true", help="[cut] chi xuat timeline, khong cat video")
+    ap.add_argument("--no-audio", action="store_true",
+                    help="[cut] cat KHONG tieng (mac dinh CO tieng de dang video duoc)")
     args = ap.parse_args()
 
     if not args.video and not args.dir:
