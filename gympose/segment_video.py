@@ -26,6 +26,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import cv2
+import numpy as np
 import pandas as pd
 
 from . import config as C
@@ -72,6 +73,16 @@ def process_one(src, pipeline, feat_cols, args):
         if min_seg:   # loc chac chan: bo moi doan ngan hon nguong (ke ca doan dau)
             segments = [s for s in segments if s["end_sec"] - s["start_sec"] >= min_seg]
 
+        # detect_rate cho TUNG doan = ti le frame ma normalized_keypoints doc duoc.
+        # Doan co detect_rate thap nghia la may KHONG NHIN THAY nguoi (thuong do khung
+        # hinh cat mat hong), model du doan tren vector toan 0 va tra NGHI voi conf
+        # ~0.855. Nhung doan do KHONG duoc dung lam data train.
+        _, ok_mask = pf._normalized_series(kp_all)
+        for s in segments:
+            a = int(max(0, s["start_sec"] * fps))
+            b = int(min(len(ok_mask), s["end_sec"] * fps))
+            s["detect_rate"] = round(float(np.mean(ok_mask[a:b])), 3) if b > a else 0.0
+
         # --- thu muc dau ra (dat ten theo file GOC) ---
         out_base = Path(args.out) if getattr(args, "out", None) else C.OUTPUTS_DIR
         out_root = out_base / f"segments_{src.stem}"
@@ -96,8 +107,10 @@ def process_one(src, pipeline, feat_cols, args):
         stem = src.stem[:60]                     # chan ten qua dai (gioi han duong dan)
         if not args.no_cut:
             for i, s in enumerate(segments):
+                # det<x> = detect_rate: clip co det thap la clip MU (may khong thay
+                # nguoi) -> loc bo truoc khi dua vao data train.
                 name = (f"{stem}__{i:03d}_{s['start_sec']:.0f}-{s['end_sec']:.0f}s"
-                        f"_conf{s['confidence']:.2f}.mp4")
+                        f"_conf{s['confidence']:.2f}_det{s['detect_rate']:.2f}.mp4")
                 dst = out_root / s["label"] / name
                 try:
                     cut_segment(local, s["start_sec"], s["end_sec"], dst,
@@ -112,10 +125,16 @@ def process_one(src, pipeline, feat_cols, args):
                 pass
 
     warn = "  [!] 0 frame doc duoc - kiem tra video/duong dan" if len(kp_all) == 0 else ""
+    det = float(np.mean([s["detect_rate"] for s in segments])) if segments else 0.0
+    blind = sum(1 for s in segments if s["detect_rate"] < 0.3)
     stat = {"video": src.name, "n_frames": len(kp_all), "n_seg": len(segments),
+            "detect_rate": round(det, 3), "n_blind": blind,
             **{l: by_label[l] for l in C.CLASSES}}
     print(f"[XONG] {src.name}: {len(kp_all)} frame, {len(segments)} doan | " +
-          " ".join(f"{l} {by_label[l]}" for l in C.CLASSES) + warn, flush=True)
+          " ".join(f"{l} {by_label[l]}" for l in C.CLASSES) +
+          f" | detect_rate {det:.2f}" +
+          (f"  [!] {blind} doan MU (det<0.3) - dung dua vao data train" if blind else "")
+          + warn, flush=True)
     return stat
 
 
