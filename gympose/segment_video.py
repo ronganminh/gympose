@@ -85,9 +85,14 @@ def process_one(src, pipeline, feat_cols, args):
             by_label[s["label"]] += 1
 
         # --- cat video (tu ban local) ---
+        # Ten clip PHAI chua ten video GOC: build_dataset.source_group() lay 'TK_...' tu
+        # ten file de nhom clip cung nguon. Thieu no thi moi clip thanh 1 group rieng ->
+        # clip cung video roi vao cac fold khac nhau -> ro ri du lieu, diem CV bi thoi len.
+        stem = src.stem[:60]                     # chan ten qua dai (gioi han duong dan)
         if not args.no_cut:
             for i, s in enumerate(segments):
-                name = f"{i:03d}_{s['start_sec']:.0f}-{s['end_sec']:.0f}s_conf{s['confidence']:.2f}.mp4"
+                name = (f"{stem}__{i:03d}_{s['start_sec']:.0f}-{s['end_sec']:.0f}s"
+                        f"_conf{s['confidence']:.2f}.mp4")
                 dst = out_root / s["label"] / name
                 try:
                     cut_segment(local, s["start_sec"], s["end_sec"], dst)
