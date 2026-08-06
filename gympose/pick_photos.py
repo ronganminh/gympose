@@ -125,6 +125,12 @@ def measure(clip_path, batch=8):
             eR = _angle(kp, C.R_SHO, C.R_ELB, C.R_WRI)
             d["sym"] = (float(np.clip(1 - abs(eL - eR) / 90.0, 0, 1))
                         if not (np.isnan(eL) or np.isnan(eR)) else 0.3)
+            # Du tu the de lam anh: phai thay CA 2 VAI va CA 2 KHUYU TAY.
+            # Khung may quay sat mat chi co dau + vai (+1 khuyu) -> bi loai. Khong
+            # doi hong vi nhieu video quay can khong bao gio thay hong.
+            ok_ = lambda m: kp[m, 2] >= C.KP_CONF_MIN
+            d["complete"] = bool(ok_(C.L_SHO) and ok_(C.R_SHO)
+                                 and ok_(C.L_ELB) and ok_(C.R_ELB))
             d["valid"] = True
             rows.append(d)
 
@@ -140,10 +146,19 @@ def measure(clip_path, batch=8):
     return rows, frames, fps
 
 
-def rank(rows, n_frames):
+def rank(rows, n_frames, require_complete=True):
     ok = [r for r in rows if r.get("valid")]
     if not ok:
         return []
+    if require_complete:
+        full = [r for r in ok if r.get("complete")]
+        if full:
+            ok = full
+        else:
+            # Khong frame nao du tu the -> van tra ket qua nhung danh dau, de
+            # photos_from_clip canh bao. Thuong gap khi ca clip la canh quay sat.
+            for r in ok:
+                r["thieu_tu_the"] = True
     lo, hi = int(n_frames * EDGE_SKIP), int(n_frames * (1 - EDGE_SKIP))
     sharp_n = _n01([r["sharp_raw"] for r in ok])
     mot = np.asarray([r.get("motion_raw", np.nan) for r in ok], dtype=np.float64)
@@ -175,8 +190,16 @@ def select(ranked, top_n, min_gap):
 
 
 def enhance(img, width=1080, height=1920, sharpen=0.9):
-    if width and height:
-        img = cv2.resize(img, (width, height), interpolation=cv2.INTER_LANCZOS4)
+    """Phong to + lam net. GIU NGUYEN ti le khung hinh (khong keo gian, khong cat).
+
+    Ep dung (width, height) se lam meo anh: nguon 640x1280 (ti le 0.500) ep sang
+    1080x1920 (0.5625) bi keo ngang +12.5%. Nen o day phong VUA KHIT ben trong
+    khung dich -> 640x1280 ra 960x1920, ti le giu nguyen."""
+    h, w = img.shape[:2]
+    if width and height and w > 0 and h > 0:
+        s = min(width / w, height / h)
+        img = cv2.resize(img, (max(1, round(w * s)), max(1, round(h * s))),
+                         interpolation=cv2.INTER_LANCZOS4)
     if sharpen and sharpen > 0:
         blur = cv2.GaussianBlur(img, (0, 0), 2.0)
         img = cv2.addWeighted(img, 1 + sharpen, blur, -sharpen, 0)
@@ -197,6 +220,9 @@ def photos_from_clip(clip, out_dir, top_n=3, min_gap=1.0, width=1080, height=192
         if verbose:
             print(f"   {clip.name}: khong frame nao thay nguoi -> bo qua", flush=True)
         return []
+    if ranked[0].get("thieu_tu_the") and verbose:
+        print(f"   [!] {clip.name}: khong frame nao thay du 2 vai + 2 khuyu tay"
+              " (clip toan canh quay sat?). Anh ra co the chi co dau/vai.", flush=True)
     picked = select(ranked, top_n, min_gap)
     out_dir.mkdir(parents=True, exist_ok=True)
     made = []
