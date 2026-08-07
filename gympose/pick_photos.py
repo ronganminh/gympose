@@ -17,6 +17,15 @@ Cham diem 7 tieu chi roi cong co trong so (xem WEIGHTS):
 CHAN THEO THOI GIAN: 2 anh phai cach nhau >= --min-gap giay. Khong chan thi top-3
 hay ra 3 frame cach nhau 0.16s - cung mot tam anh.
 
+LOAI THANG theo --muc (khong phai diem cong, vi diem khong du suc chan):
+  toan_than  dung + cao >= 45% khung + 2 hong + 2 goi
+  co_hong    dung + cao >= 45% khung + 2 hong
+  nua_tren   dung + cao >= 45% khung            (mac dinh)
+  bat_ky     khong loc
+Clip khong co frame nao dat -> TU HA BAC, va anh do duoc them hau to _<muc> vao ten.
+Dieu kien "dung" loai duoc anh nguoi NAM day ta / tap bung tren ghe - loai anh truoc
+day van lot vi chi doi thay 2 vai + 2 khuyu tay.
+
 CAN BIET: "dep" la phan xet cua con nguoi, o day chi toi uu duoc dai luong DO DUOC.
 Tren video doc quay can, 3 tieu chi net/yen/can la quyet dinh; mat/kp/sang gan nhu
 hang so nen chi dong vai phanh cho video khac. Rieng 'mat' KHONG biet mat co bi
@@ -46,6 +55,31 @@ WEIGHTS = {"sharp": 0.30, "face": 0.20, "kp": 0.15, "still": 0.15,
            "frame": 0.10, "expo": 0.05, "sym": 0.05}
 EDGE_SKIP = 0.08        # bo 8% frame dau/cuoi clip (doan chuyen tiep)
 EDGE_PENALTY = 0.85
+
+# --- Dieu kien LOAI THANG (khong phai diem cong) ---
+# Diem so khong du suc chan: 'frame' chi co trong so 0.10 nen frame nguoi nam
+# day ta van thang neu no net. Do tren 117 anh that:
+#     2 vai + 2 khuyu           91% dat   <- qua long, nguoi NAM cung dat
+#   + nguoi DUNG                74%
+#   + cao >= 45% khung          68%
+#   + thay 2 hong               50%
+#   + thay 2 goi (toan than)    19%
+MIN_FILL = 0.45         # nguoi phai cao >= 45% chieu cao khung
+MUC_BAC = ("toan_than", "co_hong", "nua_tren", "bat_ky")   # chat -> long
+
+
+def _dat_muc(r, muc):
+    if muc == "bat_ky":
+        return True
+    if not (r.get("vai_khuyu") and r.get("dung") and r.get("du_to")):
+        return False
+    if muc == "nua_tren":
+        return True
+    if not r.get("co_hong"):
+        return False
+    if muc == "co_hong":
+        return True
+    return bool(r.get("co_goi"))
 
 
 def _n01(a):
@@ -125,12 +159,24 @@ def measure(clip_path, batch=8):
             eR = _angle(kp, C.R_SHO, C.R_ELB, C.R_WRI)
             d["sym"] = (float(np.clip(1 - abs(eL - eR) / 90.0, 0, 1))
                         if not (np.isnan(eL) or np.isnan(eR)) else 0.3)
-            # Du tu the de lam anh: phai thay CA 2 VAI va CA 2 KHUYU TAY.
-            # Khung may quay sat mat chi co dau + vai (+1 khuyu) -> bi loai. Khong
-            # doi hong vi nhieu video quay can khong bao gio thay hong.
+            # --- cac dieu kien loai thang ---
             ok_ = lambda m: kp[m, 2] >= C.KP_CONF_MIN
-            d["complete"] = bool(ok_(C.L_SHO) and ok_(C.R_SHO)
-                                 and ok_(C.L_ELB) and ok_(C.R_ELB))
+            d["vai_khuyu"] = bool(ok_(C.L_SHO) and ok_(C.R_SHO)
+                                  and ok_(C.L_ELB) and ok_(C.R_ELB))
+            d["complete"] = d["vai_khuyu"]          # ten cu, giu cho tuong thich
+            d["co_hong"] = bool(ok_(C.L_HIP) and ok_(C.R_HIP))
+            d["co_goi"] = bool(ok_(C.L_KNE) and ok_(C.R_KNE))
+            d["du_to"] = bool(bh >= MIN_FILL)
+            # Nguoi DUNG hay dang nam/nga? Vector vai->hong phai nghieng ve phuong
+            # DOC. Khong thay hong thi tam dung ti le box (cao hon rong).
+            # Chinh cho nay loai duoc anh nam day ta / tap bung tren ghe.
+            if d["co_hong"] and ok_(C.L_SHO) and ok_(C.R_SHO):
+                _ms = (kp[C.L_SHO, :2] + kp[C.R_SHO, :2]) / 2.0
+                _mh = (kp[C.L_HIP, :2] + kp[C.R_HIP, :2]) / 2.0
+                _v = _mh - _ms
+                d["dung"] = bool(abs(_v[1]) > abs(_v[0]))
+            else:
+                d["dung"] = bool((y2 - y1) > (x2 - x1))
             d["valid"] = True
             rows.append(d)
 
@@ -146,19 +192,25 @@ def measure(clip_path, batch=8):
     return rows, frames, fps
 
 
-def rank(rows, n_frames, require_complete=True):
+def rank(rows, n_frames, muc="nua_tren"):
+    """Tra (danh_sach_da_xep, muc_thuc_su_dung).
+
+    Loc theo `muc`; neu clip khong co frame nao dat thi TU HA BAC xuong muc long
+    hon, va bao lai muc da dung de goi y biet chat luong anh."""
     ok = [r for r in rows if r.get("valid")]
     if not ok:
-        return []
-    if require_complete:
-        full = [r for r in ok if r.get("complete")]
-        if full:
-            ok = full
-        else:
-            # Khong frame nao du tu the -> van tra ket qua nhung danh dau, de
-            # photos_from_clip canh bao. Thuong gap khi ca clip la canh quay sat.
-            for r in ok:
-                r["thieu_tu_the"] = True
+        return [], None
+    if muc not in MUC_BAC:
+        raise ValueError("muc phai la mot trong %s" % (MUC_BAC,))
+
+    muc_dung = None
+    for m in MUC_BAC[MUC_BAC.index(muc):]:      # tu muc yeu cau xuong dan
+        loc = [r for r in ok if _dat_muc(r, m)]
+        if loc:
+            ok, muc_dung = loc, m
+            break
+    if muc_dung is None:
+        muc_dung = "bat_ky"
     lo, hi = int(n_frames * EDGE_SKIP), int(n_frames * (1 - EDGE_SKIP))
     sharp_n = _n01([r["sharp_raw"] for r in ok])
     mot = np.asarray([r.get("motion_raw", np.nan) for r in ok], dtype=np.float64)
@@ -175,7 +227,7 @@ def rank(rows, n_frames, require_complete=True):
         if not (lo <= r["idx"] <= hi):
             r["total"] *= EDGE_PENALTY
             r["edge"] = True
-    return sorted(ok, key=lambda r: -r["total"])
+    return sorted(ok, key=lambda r: -r["total"]), muc_dung
 
 
 def select(ranked, top_n, min_gap):
@@ -207,33 +259,36 @@ def enhance(img, width=1080, height=1920, sharpen=0.9):
 
 
 def photos_from_clip(clip, out_dir, top_n=3, min_gap=1.0, width=1080, height=1920,
-                     sharpen=0.9, quality=95, verbose=True):
-    """Xuat top_n anh tu 1 clip. Tra list duong dan anh."""
+                     sharpen=0.9, quality=95, verbose=True, muc="nua_tren"):
+    """Xuat top_n anh tu 1 clip. Tra list duong dan anh.
+
+    Anh nao phai HA BAC (clip khong co frame dat `muc`) se co hau to _<muc> trong
+    ten file, de loc lai sau."""
     clip, out_dir = Path(clip), Path(out_dir)
     rows, frames, _fps = measure(clip)
     if not frames:
         if verbose:
             print(f"   {clip.name}: khong doc duoc frame", flush=True)
         return []
-    ranked = rank(rows, len(frames))
+    ranked, muc_dung = rank(rows, len(frames), muc=muc)
     if not ranked:
         if verbose:
             print(f"   {clip.name}: khong frame nao thay nguoi -> bo qua", flush=True)
         return []
-    if ranked[0].get("thieu_tu_the") and verbose:
-        print(f"   [!] {clip.name}: khong frame nao thay du 2 vai + 2 khuyu tay"
-              " (clip toan canh quay sat?). Anh ra co the chi co dau/vai.", flush=True)
+    ha_bac = muc_dung != muc
     picked = select(ranked, top_n, min_gap)
     out_dir.mkdir(parents=True, exist_ok=True)
     made = []
     for i, p in enumerate(picked, 1):
-        dst = out_dir / f"{clip.stem}__anh{i}_{p['t']:.2f}s.jpg"
+        hau_to = f"_{muc_dung}" if ha_bac else ""
+        dst = out_dir / f"{clip.stem}__anh{i}_{p['t']:.2f}s{hau_to}.jpg"
         cv2.imwrite(str(dst), enhance(frames[p["idx"]], width, height, sharpen),
                     [cv2.IMWRITE_JPEG_QUALITY, quality])
         made.append(dst)
     if verbose:
+        canh_bao = f"  [!] ha bac -> {muc_dung}" if ha_bac else ""
         print(f"   {clip.name[:46]:46s} {len(frames):4d} frame -> {len(made)} anh @ "
-              + " ".join(f"{p['t']:.2f}s" for p in picked), flush=True)
+              + " ".join(f"{p['t']:.2f}s" for p in picked) + canh_bao, flush=True)
     return made
 
 
@@ -266,12 +321,16 @@ def main():
     ap.add_argument("--height", type=int, default=1920, help="0 = giu nguyen co")
     ap.add_argument("--sharpen", type=float, default=0.9, help="0 = khong lam net")
     ap.add_argument("--quality", type=int, default=95, help="chat luong JPEG")
+    ap.add_argument("--muc", default="nua_tren", choices=list(MUC_BAC),
+                    help="dieu kien toi thieu cua frame. toan_than = dung+to+hong+goi;"
+                         " co_hong = dung+to+hong; nua_tren = dung+to (mac dinh);"
+                         " bat_ky = khong loc. Clip khong co frame dat -> tu ha bac.")
     a = ap.parse_args()
 
     kw = dict(top_n=a.top, min_gap=a.min_gap, width=a.width, height=a.height,
-              sharpen=a.sharpen, quality=a.quality)
+              sharpen=a.sharpen, quality=a.quality, muc=a.muc)
     print(f"top={a.top} min-gap={a.min_gap}s co={a.width}x{a.height} "
-          f"lam-net={a.sharpen}", flush=True)
+          f"lam-net={a.sharpen} muc={a.muc}", flush=True)
 
     total = 0
     if a.clip:
