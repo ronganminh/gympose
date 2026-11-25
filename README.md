@@ -29,6 +29,7 @@ outputs/
   features.csv         đặc trưng kiểu cũ (171 cột) cho build_dataset / train
 train_colab.ipynb        Colab: build_dataset + train kiểu cũ
 train_gympose_v2.ipynb   Colab: trích keypoint toàn bộ clip -> _kp_cache.tar (bước 1–2), train v1/v2
+train_kp_colab.ipynb     Colab: clone repo -> cache keypoint (+ clip mới) -> train_kp 3 bước -> lưu model ra Drive / push repo
 ```
 
 ## 1. Nhận diện trên video
@@ -78,6 +79,9 @@ python train_kp/train_final.py --fset v2ub --train aug --model hgb     # ~2 phú
 ```
 
 Thêm clip mới: gán nhãn → chạy lại notebook để thêm keypoint vào cache → chạy lại 3 lệnh trên.
+
+Trên Colab: mở `train_kp_colab.ipynb`, đặt Secret `github_token`, sửa `GYMPOSE_DATA`, Run all. Notebook tự clone repo,
+phục hồi cache từ `_kp_cache.tar`, trích thêm clip mới (GPU), chạy 3 bước trên và lưu model ra Drive (tuỳ chọn push lên repo).
 
 ### Kiểu cũ: từ clip mp4
 
