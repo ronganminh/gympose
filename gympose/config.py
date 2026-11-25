@@ -22,6 +22,17 @@ CONFUSION_PNG = OUTPUTS_DIR / "confusion_matrix.png"
 
 CLASSES = ["NGHI", "POSE", "TAP"]
 
+# --- Cua so keypoint KHONG TIN CAY -> nhan KHONG_RO thay vi doan bua ---
+# Video quay can nua nguoi (mat dau/hong) cho keypoint nhieu: thang do nhay 10-20% giua 2 frame
+# (clip train: <1%), model thay "chuyen dong" -> gan TAP sai. Nguong chon tren data train:
+# chi ~3.5% cua so POSE, ~5% TAP, ~14% NGHI bi gan KHONG_RO; video can canh hong: ~84%.
+LABEL_UNKNOWN = "KHONG_RO"
+OUTPUT_LABELS = CLASSES + [LABEL_UNKNOWN]      # nhan co the xuat hien trong timeline
+UNKNOWN_ENABLED = True                         # False = luon doan 1 trong 3 lop nhu cu
+UNRELIABLE_JITTER = 0.08      # median |d scale| / scale giua 2 frame lien tiep trong cua so
+UNRELIABLE_SHO_CONF = 0.30    # conf vai trung binh trong cua so
+UNRELIABLE_DETECT = 0.20      # ti le frame chuan hoa duoc trong cua so
+
 # File loai khoi tap train (theo ten file, khong ke thu muc). Vd clip nghi mislabel.
 EXCLUDE_FILES = {
     "drive-clips-15__1uhdAuveMPRUpORyzHNo3hvAbHctqxWqn__clip_354.mp4",       # POSE -> NGHI 0.90

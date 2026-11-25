@@ -89,14 +89,14 @@ def process_one(src, pipeline, feat_cols, args):
         # xoa ket qua cu cua video nay (tranh tich luy clip trung khi chay lai)
         if out_root.exists():
             shutil.rmtree(out_root, ignore_errors=True)
-        for lab in C.CLASSES:
+        for lab in C.OUTPUT_LABELS:
             (out_root / lab).mkdir(parents=True, exist_ok=True)
 
         pd.DataFrame(segments).to_csv(out_root / "timeline.csv", index=False)
         (out_root / "timeline.json").write_text(
             json.dumps(segments, indent=2, ensure_ascii=False), encoding="utf-8")
 
-        by_label = {l: 0 for l in C.CLASSES}
+        by_label = {l: 0 for l in C.OUTPUT_LABELS}
         for s in segments:
             by_label[s["label"]] += 1
 
@@ -129,9 +129,9 @@ def process_one(src, pipeline, feat_cols, args):
     blind = sum(1 for s in segments if s["detect_rate"] < 0.3)
     stat = {"video": src.name, "n_frames": len(kp_all), "n_seg": len(segments),
             "detect_rate": round(det, 3), "n_blind": blind,
-            **{l: by_label[l] for l in C.CLASSES}}
+            **{l: by_label[l] for l in C.OUTPUT_LABELS}}
     print(f"[XONG] {src.name}: {len(kp_all)} frame, {len(segments)} doan | " +
-          " ".join(f"{l} {by_label[l]}" for l in C.CLASSES) +
+          " ".join(f"{l} {by_label[l]}" for l in C.OUTPUT_LABELS) +
           f" | detect_rate {det:.2f}" +
           (f"  [!] {blind} doan MU (det<0.3) - dung dua vao data train" if blind else "")
           + warn, flush=True)
@@ -214,7 +214,7 @@ def annotate_one(src, pipeline, feat_cols, args):
                 pass
 
     stat = {"video": src.name, "n_frames": len(kp_all), "n_seg": len(segments),
-            "out": str(out_path), **{l: 0 for l in C.CLASSES}}
+            "out": str(out_path), **{l: 0 for l in C.OUTPUT_LABELS}}
     for s in segments:
         stat[s["label"]] += 1
     print(f"[XONG] {src.name}: {len(kp_all)} frame -> {out_path.name} ({len(segments)} doan)",
@@ -246,7 +246,7 @@ def _worker(payload):
         return run_one(Path(src_str), _PIPE, _COLS, SimpleNamespace(**args_dict))
     except Exception as e:
         return {"video": Path(src_str).name, "n_seg": 0, "error": str(e),
-                **{l: 0 for l in C.CLASSES}}
+                **{l: 0 for l in C.OUTPUT_LABELS}}
 
 
 def _is_done(src, args):
@@ -268,7 +268,7 @@ def main():
     ap.add_argument("--out", default=None,
                     help="thu muc output (mac dinh: outputs/). VD: /content/drive/MyDrive/ket_qua")
     ap.add_argument("--mode", choices=["cut", "annotate"], default="cut",
-                    help="'cut': cat segment vao 3 folder | 'annotate': xuat video co khung xuong+nhan+%")
+                    help="'cut': cat segment vao 3 folder | 'annotate': xuat video co khung xuong+nhan+%%")
     ap.add_argument("--annot-max-h", type=int, default=1080,
                     help="[annotate] gioi han chieu cao video output cho nhe (mac dinh 1080; 0 = giu nguyen)")
     ap.add_argument("--min-seg", type=float, default=None,
@@ -354,7 +354,7 @@ def main():
     for s in sorted(stats, key=lambda x: x["video"]):
         tag = f" [LOI: {s['error']}]" if s.get("error") else ""
         extra = f" -> {Path(s['out']).name}" if s.get("out") else \
-                " | " + " ".join(f"{l} {s.get(l, 0)}" for l in C.CLASSES)
+                " | " + " ".join(f"{l} {s.get(l, 0)}" for l in C.OUTPUT_LABELS)
         print(f"  {s.get('n_frames', 0):6d} frame{extra}  <- {s['video']}{tag}")
 
 

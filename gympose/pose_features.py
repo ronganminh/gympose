@@ -197,9 +197,9 @@ STATIC_NAMES = [
 ]
 
 
-def normalized_keypoints(kp):
-    """Chuan hoa 1 frame: doi goc ve mid-hip, chia ti le torso.
-    Tra (norm_xy (17,2), torso_scale) hoac (None, None) neu frame khong dung."""
+def normalized_keypoints_torso(kp):
+    """(v1 - CODE CU) Chuan hoa 1 frame: doi goc ve mid-hip, chia ti le torso.
+    Tra (norm_xy (17,2), torso_scale) hoac (None, None) neu thieu hong/vai."""
     l_hip, r_hip = _pt(kp, C.L_HIP), _pt(kp, C.R_HIP)
     l_sho, r_sho = _pt(kp, C.L_SHO), _pt(kp, C.R_SHO)
     mid_hip = _midpoint(l_hip, r_hip)
@@ -214,6 +214,94 @@ def normalized_keypoints(kp):
         if _valid(kp[i]):
             norm[i] = (kp[i, :2] - mid_hip) / torso
     return norm, torso
+
+
+# ----------------------------------------------------------------------------
+# 3b. Thang do DU PHONG khi khong thay hong (v2)
+#     Thay ca 2 hong -> y nguyen v1 (goc mid_hip, thang do torso).
+#     Khong thay hong -> goc mid_sho, thang do = moc nua tren x ti le (quy ve don vi torso).
+#     Ti le doc tu models/scale_ratios.json (hieu chinh tu data train - PHAI khop luc train).
+# ----------------------------------------------------------------------------
+_SCALE_RATIOS = None
+_FALLBACK_ORDER = None
+
+
+def set_scale_ratios(ratios, order):
+    """Dat ti le thang do (dung khi train / hieu chinh). None -> doc lai tu file."""
+    global _SCALE_RATIOS, _FALLBACK_ORDER
+    _SCALE_RATIOS = dict(ratios) if ratios is not None else None
+    _FALLBACK_ORDER = list(order) if order is not None else None
+
+
+def _load_scale_ratios():
+    global _SCALE_RATIOS, _FALLBACK_ORDER
+    if _SCALE_RATIOS is None:
+        import json
+        p = C.MODELS_DIR / "scale_ratios.json"
+        if p.exists():
+            d = json.loads(p.read_text(encoding="utf-8"))
+            _SCALE_RATIOS, _FALLBACK_ORDER = d.get("ratios", {}), d.get("order", [])
+        else:
+            _SCALE_RATIOS, _FALLBACK_ORDER = {}, []
+    return _SCALE_RATIOS, _FALLBACK_ORDER
+
+
+def measure_refs(kp):
+    """Do cac moc nua tren tinh duoc o 1 frame (px): sho_width, upper_arm, sho_to_nose.
+    Tra (dict, mid_sho) - mid_sho None neu khong thay vai."""
+    out = {}
+    ls, rs = _pt(kp, C.L_SHO), _pt(kp, C.R_SHO)
+    mid_s = _midpoint(ls, rs)
+    if mid_s is None:
+        return out, None
+    w = float(np.linalg.norm(rs - ls))
+    if w >= 1e-3:
+        out["sho_width"] = w
+    arms = [float(np.linalg.norm(kp[s, :2] - kp[e, :2]))
+            for s, e in ((C.L_SHO, C.L_ELB), (C.R_SHO, C.R_ELB))
+            if _valid(kp[s]) and _valid(kp[e])]
+    if arms:
+        ua = float(np.mean(arms))
+        if ua >= 1e-3:
+            out["upper_arm"] = ua
+    nose = _pt(kp, C.NOSE)
+    if nose is not None:
+        d = float(np.linalg.norm(nose - mid_s))
+        if d >= 1e-3:
+            out["sho_to_nose"] = d
+    return out, mid_s
+
+
+def scale_and_origin(kp):
+    """Tra (goc_toa_do, thang_do theo don vi torso, ten_moc) hoac (None, None, None)."""
+    lh, rh = _pt(kp, C.L_HIP), _pt(kp, C.R_HIP)
+    ls, rs = _pt(kp, C.L_SHO), _pt(kp, C.R_SHO)
+    mid_h, mid_s = _midpoint(lh, rh), _midpoint(ls, rs)
+    if mid_h is not None and mid_s is not None:
+        torso = float(np.linalg.norm(mid_s - mid_h))
+        if torso >= 1e-3:
+            return mid_h, torso, "torso"
+    if mid_s is None:
+        return None, None, None
+    ratios, order = _load_scale_ratios()
+    refs, _ = measure_refs(kp)
+    for name in order:
+        if name in refs and name in ratios:
+            return mid_s, refs[name] * ratios[name], name
+    return None, None, None
+
+
+def normalized_keypoints(kp):
+    """Chuan hoa 1 frame (v2): goc + thang do tu scale_and_origin().
+    Frame thay ca 2 hong -> ket qua GIONG HET normalized_keypoints_torso()."""
+    origin, scale, _ = scale_and_origin(kp)
+    if origin is None:
+        return None, None
+    norm = np.full((17, 2), np.nan, dtype=np.float32)
+    for i in range(17):
+        if _valid(kp[i]):
+            norm[i] = (kp[i, :2] - origin) / scale
+    return norm, scale
 
 
 def static_features_frame(kp) -> np.ndarray:
@@ -426,8 +514,107 @@ def _interp_nan(sig):
     return np.interp(idx, idx[mask], sig[mask])
 
 
-def clip_feature_vector(kp_seq, fps) -> dict:
-    """kp_seq: (T,17,3) -> dict {ten_cot: gia_tri} (thu tu co dinh)."""
+# ----------------------------------------------------------------------------
+# 4b. Dac trung NUA TREN (ub_*): khong can hong/goi -> van tinh duoc khi quay can nguoi
+# ----------------------------------------------------------------------------
+UB_NAMES = [
+    "ub_sho_tilt",         # do nghieng duong vai (do)
+    "ub_nose_dx",          # mui lech ngang so voi giua vai (don vi thang do)
+    "ub_nose_dy",          # mui cao hon giua vai bao nhieu
+    "ub_uarm_vert_L",      # goc canh tay tren so voi phuong thang dung (0=buong thong, 180=gio len)
+    "ub_uarm_vert_R",
+    "ub_farm_vert_L",      # goc cang tay so voi phuong thang dung
+    "ub_farm_vert_R",
+    "ub_elb_above_sho_L",  # khuyu cao hon vai (>0: khuyu gio ngang/len - tu the gong)
+    "ub_elb_above_sho_R",
+    "ub_wrist_out_L",      # co tay xoe ra ngoai vai theo truc x
+    "ub_wrist_out_R",
+    "ub_elb_sho_dist_L",   # khoang cach khuyu-vai (don vi thang do)
+    "ub_elb_sho_dist_R",
+    "ub_double_flex",      # ca 2 khuyu < 100 do VA ca 2 khuyu cao hon vai (double biceps)
+    "ub_sho_sym",          # |y_vai_trai - y_vai_phai|
+]
+
+
+def _ang_vert(a, b):
+    """Goc cua vector a->b so voi phuong thang dung huong xuong (0 = thang xuong, 180 = thang len)."""
+    if a is None or b is None:
+        return np.nan
+    v = b - a
+    n = np.linalg.norm(v)
+    if n < 1e-6:
+        return np.nan
+    cos = np.clip(v[1] / n, -1.0, 1.0)    # y tang xuong duoi
+    return float(np.degrees(np.arccos(cos)))
+
+
+def ub_features_frame(kp) -> np.ndarray:
+    out = np.full(len(UB_NAMES), np.nan, dtype=np.float32)
+    origin, scale, _ = scale_and_origin(kp)
+    if origin is None:
+        return out
+    ls, rs = _pt(kp, C.L_SHO), _pt(kp, C.R_SHO)
+    if ls is None or rs is None:
+        return out
+    ls, rs = (ls - origin) / scale, (rs - origin) / scale
+    mid_s = (ls + rs) / 2
+
+    def q(i):
+        p = _pt(kp, i)
+        return None if p is None else (p - origin) / scale
+
+    nose, le, re_, lw, rw = q(C.NOSE), q(C.L_ELB), q(C.R_ELB), q(C.L_WRI), q(C.R_WRI)
+    d = rs - ls
+    out[0] = float(np.degrees(np.arctan2(abs(d[1]), abs(d[0]) + 1e-6)))
+    if nose is not None:
+        out[1] = float(nose[0] - mid_s[0])
+        out[2] = float(mid_s[1] - nose[1])
+    out[3] = _ang_vert(ls, le)
+    out[4] = _ang_vert(rs, re_)
+    out[5] = _ang_vert(le, lw)
+    out[6] = _ang_vert(re_, rw)
+    if le is not None:
+        out[7] = float(ls[1] - le[1])
+        out[11] = float(np.linalg.norm(le - ls))
+    if re_ is not None:
+        out[8] = float(rs[1] - re_[1])
+        out[12] = float(np.linalg.norm(re_ - rs))
+    if lw is not None:
+        out[9] = float(abs(lw[0] - ls[0]))
+    if rw is not None:
+        out[10] = float(abs(rw[0] - rs[0]))
+    eL, eR = _angle(ls, le, lw), _angle(rs, re_, rw)
+    if not np.isnan(eL) and not np.isnan(eR) and le is not None and re_ is not None:
+        out[13] = float(eL < 100 and eR < 100 and out[7] > 0 and out[8] > 0)
+    out[14] = float(abs(ls[1] - rs[1]))
+    return out
+
+
+def _extended_features(kp_seq, feats):
+    """Cot v2: thang do dang dung + do tin cay keypoint + ub_* (gop mean/std/min/max/med/valid)."""
+    T = max(1, len(kp_seq))
+    refs = [scale_and_origin(k)[2] for k in kp_seq]
+    hip2 = [1.0 if (_valid(k[C.L_HIP]) and _valid(k[C.R_HIP])) else 0.0 for k in kp_seq]
+    feats["scale_torso_frac"] = refs.count("torso") / T
+    feats["scale_fallback_frac"] = sum(1 for r in refs if r and r != "torso") / T
+    feats["hip_visible_rate"] = float(np.mean(hip2)) if len(kp_seq) else 0.0
+
+    arr = (np.stack([ub_features_frame(k) for k in kp_seq], axis=0) if len(kp_seq)
+           else np.full((1, len(UB_NAMES)), np.nan))
+    for i, n in enumerate(UB_NAMES):
+        _agg(arr[:, i], n, feats)
+    conf = np.asarray(kp_seq)[:, :, 2] if len(kp_seq) else np.zeros((1, 17))
+    feats["kpconf_sho"] = float(conf[:, [C.L_SHO, C.R_SHO]].mean())
+    feats["kpconf_hip"] = float(conf[:, [C.L_HIP, C.R_HIP]].mean())
+    feats["kpconf_knee"] = float(conf[:, [C.L_KNE, C.R_KNE]].mean())
+    feats["kpconf_wrist"] = float(conf[:, [C.L_WRI, C.R_WRI]].mean())
+    feats["person_rate"] = float((conf.sum(axis=1) > 0).mean())
+
+
+def clip_feature_vector(kp_seq, fps, extended=True) -> dict:
+    """kp_seq: (T,17,3) -> dict {ten_cot: gia_tri} (thu tu co dinh).
+    extended=True: them cac cot v2 (scale_*, hip_visible_rate, ub_*, kpconf_*, person_rate).
+    Model chon cot theo ten (feature_cols trong file joblib) nen them cot khong anh huong model cu."""
     feats: dict[str, float] = {}
     T = len(kp_seq)
     if T == 0:
@@ -448,7 +635,37 @@ def clip_feature_vector(kp_seq, fps) -> dict:
     _pose_dynamics(static, norm, ok, fps, feats)
 
     feats["n_frames"] = float(T)
+    if extended:
+        _extended_features(kp_seq, feats)
     return feats
+
+
+# ----------------------------------------------------------------------------
+# 5. Do tin cay keypoint cua 1 cua so -> quyet dinh KHONG_RO khi suy dien
+# ----------------------------------------------------------------------------
+def window_quality(kp_seq) -> dict:
+    """jitter: median ti le thay doi thang do giua 2 frame lien tiep (keypoint nhieu -> lon),
+    sho_conf: conf vai trung binh, detect: ti le frame chuan hoa duoc."""
+    scales, refs = [], []
+    for k in kp_seq:
+        _, sc, ref = scale_and_origin(k)
+        scales.append(sc)
+        refs.append(ref)
+    j = [abs(scales[t] - scales[t - 1]) / scales[t - 1]
+         for t in range(1, len(kp_seq)) if refs[t] is not None and refs[t - 1] is not None]
+    conf = np.asarray(kp_seq)[:, :, 2] if len(kp_seq) else np.zeros((1, 17), np.float32)
+    return {
+        "jitter": float(np.median(j)) if j else 1.0,
+        "sho_conf": float(conf[:, [C.L_SHO, C.R_SHO]].mean()),
+        "detect": float(np.mean([r is not None for r in refs])) if len(kp_seq) else 0.0,
+    }
+
+
+def is_unreliable(q: dict) -> bool:
+    """True neu cua so nen gan KHONG_RO (nguong trong config)."""
+    return (q["jitter"] > C.UNRELIABLE_JITTER
+            or q["sho_conf"] < C.UNRELIABLE_SHO_CONF
+            or q["detect"] < C.UNRELIABLE_DETECT)
 
 
 def feature_columns(fps_ref=24.0) -> list[str]:

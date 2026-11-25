@@ -21,7 +21,8 @@ import pandas as pd
 from . import config as C
 from . import pose_features as pf
 
-COLORS = {"NGHI": (180, 180, 180), "POSE": (0, 200, 255), "TAP": (0, 0, 255)}  # BGR
+COLORS = {"NGHI": (180, 180, 180), "POSE": (0, 200, 255), "TAP": (0, 0, 255),
+          C.LABEL_UNKNOWN: (60, 60, 60)}  # BGR
 
 
 def load_model():
@@ -34,8 +35,11 @@ def _vector_for_window(kp_seq, fps, feat_cols):
     return np.array([feats.get(c, 0.0) for c in feat_cols], dtype="float32")[None, :]
 
 
-def predict_windows(kp_all, fps, pipeline, feat_cols):
-    """Tra list (center_frame, label, prob) cho moi cua so truot."""
+def predict_windows(kp_all, fps, pipeline, feat_cols, unknown=None):
+    """Tra list (center_frame, label, prob) cho moi cua so truot.
+    unknown=True: cua so keypoint khong tin cay (pf.is_unreliable) -> nhan KHONG_RO, prob 0.
+    Mac dinh theo C.UNKNOWN_ENABLED."""
+    unknown = C.UNKNOWN_ENABLED if unknown is None else unknown
     T = len(kp_all)
     out = []
     w, s = C.WINDOW_FRAMES, C.STRIDE_FRAMES
@@ -43,6 +47,9 @@ def predict_windows(kp_all, fps, pipeline, feat_cols):
         win = kp_all[start:start + w]
         if len(win) < w // 2:
             break
+        if unknown and pf.is_unreliable(pf.window_quality(win)):
+            out.append((start + w // 2, C.LABEL_UNKNOWN, 0.0))
+            continue
         x = _vector_for_window(win, fps, feat_cols)
         proba = pipeline.predict_proba(x)[0]
         k = int(np.argmax(proba))

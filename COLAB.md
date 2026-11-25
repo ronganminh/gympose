@@ -89,7 +89,7 @@ files.download("outputs_all.zip")                        # tai ve may
 
 ## Gói này đã có sẵn
 - `gympose/` — toàn bộ code.
-- `models/gympose_rf.joblib` — model v2 (171 đặc trưng).
+- `models/gympose_rf.joblib` + `models/scale_ratios.json` — model v2ub/aug/HGB (269 đặc trưng, có nhãn KHONG_RO); 2 file phải đi cùng nhau.
 - `models/yolov8n-pose.pt` — weight YOLO (khỏi tải lại).
 - `outputs/features.csv` — đặc trưng 718 clip đã trích (retrain nhanh, khỏi build lại).
 - `requirements.txt`, `README.md`.

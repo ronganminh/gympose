@@ -30,3 +30,12 @@ __pycache__/
 # Backup model cu
 models/*_backup.joblib
 .claude/
+
+# Train tu cache keypoint (train_kp/) - data + ket qua trung gian de local
+data/
+_kp_cache.tar
+outputs/feat_*.csv
+outputs/*.npz
+outputs/*_timeline_*.csv
+outputs/*_annotated.mp4
+*.npz

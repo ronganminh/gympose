@@ -1,0 +1,13 @@
+{
+  "ratios": {
+    "upper_arm": 1.951781508616361,
+    "sho_to_nose": 2.428374503091153,
+    "sho_width": 1.6557788519384828
+  },
+  "order": [
+    "upper_arm",
+    "sho_to_nose",
+    "sho_width"
+  ],
+  "n_hip_frames": 149058
+}
