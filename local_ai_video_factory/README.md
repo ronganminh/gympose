@@ -1,0 +1,152 @@
+# Local AI Video Factory (Google Colab)
+
+Hệ thống này tự dựng video ngắn **9:16** từ các clip bạn bỏ vào Google Drive.
+Phần AI là **Qwen3-VL 4B**, chạy **local** bằng Ollama trên GPU của Colab. Không cần API cloud, không đăng video đi đâu và không dùng nhạc có bản quyền: chỉ dùng nhạc bạn tự bỏ vào thư mục `music/`.
+
+```
+VideoFactory/input/*.mp4
+  → quét (bỏ file đang upload dở, file hỏng, file trùng)
+  → tìm scene (PySceneDetect) + bỏ cảnh đen/mờ/trùng (OpenCV)
+  → Qwen3-VL chấm từng scene (JSON có schema; Ollama lỗi thì chấm bằng chỉ số ảnh)
+  → chọn clip đa dạng → sắp xếp theo story (hook → nội dung → kết)
+  → edit plan JSON (validate → tự sửa → validate lại)
+  → phụ đề faster-whisper (chỉ khi thật sự có lời nói)
+  → render FFmpeg 1 lượt (crop / nền mờ, zoom nhẹ, chuyển cảnh, nhạc ducking, loudnorm -14 LUFS)
+  → QC (độ phân giải, codec, thời lượng, frame đen, lỗi decode, clipping âm thanh, faststart)
+  → VideoFactory/output/*.mp4 + *.plan.json
+```
+
+Video đầu ra: **1080×1920, H.264 (yuv420p) + AAC, 30fps, faststart**, mặc định dài 20–60s (mục tiêu 35s).
+
+## 1. Chuẩn bị Google Drive
+
+```
+MyDrive/VideoFactory/
+├── input/    ← bỏ clip vào đây (.mp4 .mov .mkv .avi .webm)
+├── output/   ← video thành phẩm + .plan.json (tự tạo)
+├── music/    ← (tuỳ chọn) nhạc nền của bạn .mp3/.m4a/.wav
+└── state/    ← SQLite tiến độ + log (tự tạo; ĐỪNG xoá nếu muốn resume)
+```
+
+Notebook tự tạo các thư mục này ở cell 2.
+
+## 2. Chạy trên Colab
+
+1. Mở `notebooks/video_factory_colab.ipynb` trên Colab.
+2. Chọn **Runtime → Change runtime type → T4 GPU**.
+3. Thêm Colab Secret `github_token` (biểu tượng chìa khoá bên trái): token GitHub có quyền `repo` vì repo đang private. Nhớ bật *Notebook access*.
+4. Chọn **Runtime → Run all**.
+
+| Cell | Việc |
+|---|---|
+| Cấu hình | Đường dẫn Drive, model, thời lượng... (`SETTINGS_OVERRIDES` ghi đè `config/settings.yaml`) |
+| 1 | Kiểm tra GPU, VRAM, RAM, ổ đĩa |
+| 2 | Mount Drive, tạo thư mục |
+| 3 | Clone code + `pip install -r requirements.txt` |
+| 4 | Cài FFmpeg + font DejaVu (có dấu tiếng Việt) |
+| 5 | Cài Ollama |
+| 6 | Khởi động `ollama serve` (chạy nền) |
+| 7 | Tải `qwen3-vl:4b` (~3–4 GB, chỉ lần đầu của mỗi runtime) |
+| 8 | Nạp model, kiểm tra model nằm trên VRAM (`/api/ps`) |
+| 9 | Đọc config, tự chọn profile (gpu / low_vram / cpu) |
+| 10 | Quét input, hiện bảng trạng thái từng video |
+| 11 | Chạy toàn bộ pipeline (không cần thao tác tay) |
+| 12 | Tóm tắt: số video, render, lỗi |
+| 13 | Liệt kê file output + xem thử video mới nhất |
+
+**Chế độ theo dõi:** đặt `"automation": {"watch": True}` thì cell 11 chạy liên tục và tự nhận video mới bỏ vào `input/`. Nó tự dừng sau `watch_idle_exit` giây (mặc định 900) nếu không có video mới.
+
+**Chạy bằng dòng lệnh** (Colab hoặc Linux có GPU):
+
+```bash
+python scripts/run_pipeline.py --setup            # cài + chạy Ollama, tải model, rồi xử lý
+python scripts/run_pipeline.py --watch            # chạy liên tục
+python scripts/run_pipeline.py --no-ai            # không dùng Ollama (chấm bằng chỉ số ảnh)
+VF__video__target_duration=45 python scripts/run_pipeline.py   # ghi đè config bằng biến môi trường
+```
+
+## 3. Model
+
+- Mặc định dùng `qwen3-vl:4b` (`model.name`). Có thể đổi sang model vision khác có trên Ollama.
+- Runtime Colab mới sẽ phải tải lại model. Muốn giữ model trên Drive thì đặt `"model": {"models_dir": "/content/drive/MyDrive/VideoFactory/ollama_models"}`. Cách này tải 1 lần nhưng mỗi lần nạp model từ Drive sẽ chậm hơn.
+- Model chỉ được gửi **ảnh frame đại diện** đã thu nhỏ (`image_max_side`), không gửi cả video.
+- Ollama trả JSON theo schema (`format`). JSON sai thì hỏi lại tối đa `max_retries` lần. Mốc thời gian vượt khỏi scene thì bị kẹp lại. Model không trả được kết quả thì dùng điểm heuristic, và mô tả để trống (không bịa nội dung).
+- Kết quả AI được cache trong SQLite theo (hash video, model@digest, scene). Chạy lại sẽ không phân tích lại; đổi model thì phân tích lại.
+- GPU < 6 GB (`performance.low_vram_gb`) hoặc CPU: tự giảm kích thước ảnh, context và số frame mỗi scene.
+- Trước khi chạy Whisper, model vision được unload (`keep_alive: 0`) để nhường VRAM.
+
+## 4. Các thông số quan trọng (`config/settings.yaml`)
+
+| Mục | Ý nghĩa |
+|---|---|
+| `video.target_duration / min_duration / max_duration` | Thời lượng mục tiêu / tối thiểu / tối đa |
+| `video.framing` | `auto` (video ngang → nền mờ, dọc/vuông → crop theo chủ thể), `crop`, `blur_fill` |
+| `video.preset` | `fast` / `balanced` / `high` (chất lượng x264) |
+| `editing.grouping` | `auto` (gom video ngắn chung 1 output, video dài ra riêng), `combined`, `per_video` |
+| `editing.transition` | Tên hiệu ứng `xfade` của FFmpeg: `fade`, `dissolve`, `slideleft`... |
+| `editing.auto_subtitle` | Phụ đề tự động khi clip có lời nói |
+| `editing.text_overlay` | Tiêu đề ngắn ở đầu video, AI viết từ mô tả thật của scene |
+| `audio.*` | Âm lượng nhạc, ducking, fade, loudnorm |
+| `scanner.stable_seconds` | File phải đứng yên N giây mới xử lý (tránh file đang upload dở) |
+| `automation.max_retries` | Số lần thử lại video/render lỗi |
+
+## 5. Resume và chống trùng
+
+- Mỗi video được nhận dạng bằng hash nội dung, nên đổi tên file vẫn bị coi là trùng.
+- Trạng thái nằm trong `state/jobs.sqlite` (bản trên Drive được đồng bộ an toàn bằng sqlite backup + ghi atomic).
+- Colab bị ngắt thì chạy lại notebook:
+  - Video đã phân tích xong không làm lại.
+  - Render đang dở dùng **đúng edit plan cũ** (plan_hash giống hệt).
+  - Job đang ở bước `analyzing` hoặc `planning` quay về chạy lại.
+- Job lỗi tự thử lại tối đa `automation.max_retries` lần, qua các lần chạy.
+- Render tự thử lại 3 mức: đầy đủ → an toàn (không zoom, không chuyển cảnh) → tối giản (không phụ đề, logo, loudnorm). QC không đạt thì render lại một lần nữa ở mức an toàn.
+
+## 6. Xử lý sự cố
+
+| Hiện tượng | Nguyên nhân / cách xử lý |
+|---|---|
+| Cell 1 báo không có GPU | Đổi runtime sang T4 GPU. Chạy CPU vẫn được nhưng rất chậm |
+| Clone lỗi | Thiếu Secret `github_token`, chưa bật Notebook access, hoặc token hết hạn |
+| Cell 7 tải model lỗi | Mạng chập chờn: chạy lại cell 7 |
+| Cell 8 `gpu: False` | Model nạp lên RAM. Kiểm tra runtime GPU; VRAM bị chiếm thì Restart runtime |
+| Video `invalid` | File hỏng hoặc không đọc được (xem cột `loi` ở cell 10) |
+| Video `duplicate` | Trùng nội dung với video đã xử lý, nên bỏ qua |
+| Video chưa được xử lý | Có thể đang upload (kích thước còn thay đổi). Lần quét sau sẽ lấy |
+| Chưa ra output dù đã analyzed | Tổng nội dung dùng được < `min_source_seconds`; hệ thống chờ thêm video để gom |
+| Render lỗi | Xem `state/logs/ffmpeg.log` và cột `render_error` ở cell 12 |
+| Không có phụ đề | Video không có tiếng, hoặc lời nói < `min_speech_ratio`. Không tạo phụ đề giả |
+| Muốn làm lại từ đầu | Xoá `VideoFactory/state/` (mất toàn bộ tiến độ và cache AI) |
+
+## 7. Cấu trúc thư mục
+
+```
+local_ai_video_factory/
+├── notebooks/video_factory_colab.ipynb
+├── config/settings.yaml
+├── src/            environment, drive_manager, job_manager, video_scanner, scene_detector,
+│                   frame_extractor, ai_analyzer, clip_ranker, story_generator, edit_planner,
+│                   subtitle_generator, audio_processor, video_renderer, quality_checker, pipeline
+├── scripts/run_pipeline.py
+├── tests/          test_units, test_integration (FFmpeg thật + Ollama giả), test_subtitles_real
+├── output_examples/
+└── requirements.txt
+```
+
+## 8. Test
+
+```bash
+python -m pytest -q                       # tất cả
+python -m pytest -q tests/test_units.py   # chỉ unit
+```
+
+Các test tự sinh video bằng FFmpeg (`lavfi`): ngang, dọc, letterbox, có/không tiếng, cảnh đen đầu, file hỏng, file trùng.
+Ollama được giả lập bằng một HTTP server nhỏ, có các chế độ: OK, JSON sai lần đầu, thiếu model, timestamp ngoài phạm vi.
+
+Kết quả chạy thật: xem [TEST_REPORT.md](TEST_REPORT.md).
+
+## 9. Giới hạn
+
+- Qwen3-VL 4B hiểu nội dung ở mức khá. Tiêu đề và overlay chỉ được viết từ mô tả AI thật; không có mô tả thì bỏ trống.
+- Video rất dài (> 10–15 phút) sẽ phân tích lâu. Mỗi video tối đa `scene.max_scenes_per_video` scene được gửi AI.
+- Nhạc nền chỉ lấy từ `music/` của bạn. Bạn tự chịu trách nhiệm về bản quyền nhạc mình bỏ vào.
+- Không có chức năng đăng lên mạng xã hội (theo yêu cầu).
