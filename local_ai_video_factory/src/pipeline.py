@@ -50,7 +50,8 @@ class Pipeline:
         m = cfg["model"]
         if client is None and m.get("provider", "ollama") == "ollama":
             client = OllamaClient(m["host"], m["name"], float(m["temperature"]), float(m["timeout"]),
-                                  int(self.profile.get("num_ctx", m["num_ctx"])), str(m.get("keep_alive", "30m")))
+                                  int(self.profile.get("num_ctx", m["num_ctx"])), str(m.get("keep_alive", "30m")),
+                                  int(m.get("max_tokens", 768)))
         self.client = client
         self.stable_recheck = stable_recheck
         self.temp = Path(cfg["temp_folder"])

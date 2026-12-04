@@ -19,6 +19,7 @@ model:
   timeout: 300            # giay cho 1 request
   max_retries: 3          # JSON sai / timeout -> hoi lai
   num_ctx: 8192           # context; tu giam khi VRAM thap
+  max_tokens: 768         # gioi han token tra loi moi request (JSON 1 scene ~200-400 token)
   image_max_side: 768     # canh dai anh gui model; tu giam khi VRAM thap
   keep_alive: 30m
   models_dir: null        # vd /content/drive/MyDrive/VideoFactory/ollama_models de khoi tai lai (doc tu Drive cham hon)

@@ -83,9 +83,10 @@ class AnalyzerUnavailable(RuntimeError):
 
 class OllamaClient:
     def __init__(self, host: str, model: str, temperature: float = 0.2, timeout: float = 300,
-                 num_ctx: int = 8192, keep_alive: str = "30m"):
+                 num_ctx: int = 8192, keep_alive: str = "30m", max_tokens: int = 768):
         self.host, self.model = host.rstrip("/"), model
         self.temperature, self.timeout, self.num_ctx, self.keep_alive = temperature, timeout, num_ctx, keep_alive
+        self.max_tokens = max_tokens      # chan model "noi dai" trong 1 truong JSON -> moi request co tran thoi gian
         self._think_supported = True
 
     def available(self) -> bool:
@@ -109,7 +110,7 @@ class OllamaClient:
     def chat_json(self, messages: list[dict], schema: dict) -> dict:
         body = {"model": self.model, "messages": messages, "stream": False, "format": schema,
                 "keep_alive": self.keep_alive,
-                "options": {"temperature": self.temperature, "num_ctx": self.num_ctx}}
+                "options": {"temperature": self.temperature, "num_ctx": self.num_ctx, "num_predict": self.max_tokens}}
         if self._think_supported:
             body["think"] = False          # qwen3: tat che do "suy nghi" -> nhanh, JSON sach
         try:
@@ -122,8 +123,13 @@ class OllamaClient:
         if r.status_code == 404:
             raise AnalyzerUnavailable(f"model {self.model} chua co: {r.text[:200]}")
         r.raise_for_status()
-        content = r.json().get("message", {}).get("content", "")
-        return parse_json_loose(content)
+        js = r.json()
+        sec = (js.get("total_duration") or 0) / 1e9
+        LOG.debug("ollama %.1fs, %s token, done=%s", sec, js.get("eval_count"), js.get("done_reason"))
+        if sec > 60:
+            LOG.warning("Ollama cham: %.0fs/request (%s token, load %.0fs) - kiem tra GPU o cell 8", sec,
+                        js.get("eval_count"), (js.get("load_duration") or 0) / 1e9)
+        return parse_json_loose(js.get("message", {}).get("content", ""))
 
 
 def parse_json_loose(text: str) -> dict:
