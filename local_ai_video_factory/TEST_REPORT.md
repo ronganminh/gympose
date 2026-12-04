@@ -45,16 +45,45 @@ Thư mục Drive được thay bằng `/content/VF_test` vì Drive mount cần �
 | 6 Start Ollama | OK (4s) |
 | 7 Pull `qwen3-vl:4b` | OK (35s) |
 | 8 Verify GPU | **OK: model nằm hoàn toàn trên VRAM (3.3 GB)**. Lần nạp đầu mất 185s |
-| 9–13 Pipeline thật với Qwen3-VL | **CHƯA CÓ KẾT QUẢ**: chạy quá 30 phút thì kết nối Colab MCP bị ngắt, nên không đọc được output |
+| 9–13 Pipeline thật | **Chạy xong**, ra 1 video. Xem các lần chạy bên dưới |
 
-Sau đó đã thêm:
-- Giới hạn `model.max_tokens` (`num_predict`, mặc định 768) để một request không thể sinh văn bản vô hạn.
-- Cảnh báo khi một request Ollama mất hơn 60s.
+### Các lần chạy pipeline thật với Qwen3-VL trên T4
 
-**Cần chạy lại cell 9–13 trên Colab để xác nhận end-to-end với Qwen3-VL thật.**
+Input: 7 clip gym thật (720×1280, có tiếng, 5.8–29.9s, tổng ~107s). Nhạc nền: 1 file sine tự tạo (không bản quyền).
+
+| Lần | Code | Model | Phân tích AI | Render | Tổng | Kết quả |
+|---|---|---|---|---|---|---|
+| 1 | d5b8def | `qwen3-vl:4b` | 16 scene, ~45s/scene | full **bị OOM-kill** → safe OK; QC báo sai thời lượng → render lại | 1024s | 29.3s, có video nhưng không có chuyển cảnh |
+| 2 | 82fee74 | `qwen3-vl:4b-instruct` | 16 scene, **~7–8s/scene** | full vẫn bị OOM-kill → safe OK | 395s | 37.1s, QC 11/11 |
+| 3 | d0a7587 | `qwen3-vl:4b-instruct` | 16 scene | **full (fade + zoom) OK ngay lần 1** | 500s | **35.0s, 12 clip, QC 11/11** |
+
+Đầu ra lần 3: `20261204_Tình_yêu_và_cơ_bắp_f7ceba.mp4`.
+- Video: H.264 1080×1920 yuv420p 30fps. Âm thanh: AAC 48kHz. Có faststart.
+- Tiêu đề và overlay tiếng Việt do model viết từ mô tả thật của scene.
+- Mỗi clip có mô tả AI khớp với hình. Ví dụ: "makes a heart shape with his hands", "eating dessert from a container", "shows his back muscles".
+- Phụ đề: Whisper đo được tỉ lệ lời nói 0.16 < 0.25, nên **không tạo phụ đề** (đúng thiết kế, không bịa).
+- Kiểm tra bằng contact sheet: khung 9:16 crop theo người, overlay tiêu đề hiện đúng, không có khung đen.
+
+Lỗi thật phát hiện được và đã sửa (đều nhờ chạy trên Colab):
+
+| Lỗi | Nguyên nhân | Sửa |
+|---|---|---|
+| AI chậm 6–7 lần | Tag `qwen3-vl:4b` là bản *thinking*. Ollama vẫn suy nghĩ khoảng 1000 token dù gửi `think:false` | Mặc định dùng `qwen3-vl:4b-instruct`. Cảnh báo nếu model vẫn trả `thinking` |
+| Một request sinh 7125 token (lặp vô hạn) | Model lặp | `model.max_tokens` (`num_predict` = 768) |
+| `subject_center_x = 500` | Qwen-VL dùng toạ độ 0–1000 dù schema ghi 0–1 | Tự chia 1000 |
+| Whisper CUDA lỗi `libcublas.so.12` | Colab (Python 3.13) không có cuBLAS 12 cho CTranslate2 | Nạp xong thì thử 1s; lỗi thì chuyển CPU int8 |
+| FFmpeg bị kill (rc = -9) | `dmesg`: *Memory cgroup out of memory* (`/jupyter-children`), vì Ollama runner + whisper + FFmpeg dùng chung giới hạn RAM | Lập plan cho mọi render trước, rồi gỡ model vision (`keep_alive=0`, đợi `/api/ps` rỗng) và giải phóng whisper trước khi render |
+| QC báo sai thời lượng sau khi render safe | QC so với thời lượng plan có chuyển cảnh | QC so với timeline thực của lần render thành công |
+
+Đo bộ nhớ FFmpeg khi render riêng 14 clip: xfade đỉnh 2.8 GB, concat 3.3 GB.
+
+Thời gian ở lần 3 (T4, 2 vCPU): phân tích ~3 phút, Whisper CPU ~2 phút, render ~3 phút cho video 35s.
+
+Kịch bản trùng, hỏng, kill giữa lúc render rồi resume trên Colab: đã viết test nhưng **chưa chạy xong** vì runtime Colab bị reset (máy mới, mất file). Các kịch bản này đã được test bằng pytest (mục 1).
 
 ## 3. Chưa kiểm chứng
 
-- End-to-end với Qwen3-VL thật: thời gian mỗi scene và chất lượng mô tả/tiêu đề tiếng Việt.
+- Phụ đề trên video có nhiều lời nói thật bằng tiếng Việt. Mới test giọng TTS tiếng Anh, và video thật có ít lời.
+- Whisper trên GPU Colab (hiện chạy CPU do thiếu cuBLAS 12).
 - Mount Google Drive thật và resume qua 2 phiên Colab khác nhau. Logic resume đã được test bằng pytest, nhưng chưa test trên Drive thật.
 - `use_nvenc: true`.
