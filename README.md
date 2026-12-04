@@ -29,6 +29,7 @@ outputs/
   features.csv         đặc trưng kiểu cũ (171 cột) cho build_dataset / train
 train_colab.ipynb        Colab: build_dataset + train kiểu cũ
 train_gympose_v2.ipynb   Colab: trích keypoint toàn bộ clip -> _kp_cache.tar (bước 1–2), train v1/v2
+infer_colab.ipynb        Colab: NHẬN DIỆN video (đường dẫn hoặc link Drive) -> clip theo nhãn / video annotated + tong_hop.csv
 train_kp_colab.ipynb     Colab: clone repo -> cache keypoint (+ clip mới) -> train_kp 3 bước -> lưu model ra Drive / push repo
 ```
 
@@ -50,7 +51,8 @@ python -m gympose.segment_video --video video.mp4 --mode annotate
 python -m gympose.infer --video video.mp4 --no-video
 ```
 
-Chạy trên GPU Colab / Kaggle: xem `COLAB.md`, `KAGGLE.md`.
+Trên Colab: mở **`infer_colab.ipynb`**, đặt Secret `github_token`, điền `INPUT` (file / thư mục Drive hoặc link chia sẻ Drive), Run all.
+Kết quả ghi thẳng ra Drive kèm `tong_hop.csv`. Kaggle: xem `KAGGLE.md`.
 
 **Nhãn `KHONG_RO`.** Cửa sổ có keypoint không tin cậy (video quay sát ngực / bụng, mất đầu lẫn hông)
 không được đoán bừa mà gán `KHONG_RO`; ở chế độ `cut` các đoạn này nằm trong thư mục `KHONG_RO/` để xem tay.
