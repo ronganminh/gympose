@@ -29,7 +29,7 @@ from src.video_scanner import check_stable, detect_letterbox, list_candidates, p
 def test_config_defaults_and_overrides(cfg_factory, monkeypatch):
     cfg = cfg_factory()
     assert cfg.width == 360 and cfg.height == 640
-    assert cfg["model"]["name"] == "qwen3-vl:4b"
+    assert cfg["model"]["name"] == "qwen3-vl:4b-instruct"
     monkeypatch.setenv("VF__video__target_duration", "15")
     cfg2 = cfg_factory()
     assert cfg2["video"]["target_duration"] == 15
@@ -142,12 +142,14 @@ def test_validate_clamps_timestamps_and_scores():
     sc = Scene("scene_004", 10.0, 16.0)
     raw = {"description": "a dog runs", "visual_quality": 14, "interest_score": "7", "hook_score": -3,
            "subject_clarity": 5, "story_role": "weird", "recommended_start": 2, "recommended_end": 99,
-           "camera_motion": "drone", "subject_center_x": 3}
+           "camera_motion": "drone", "subject_center_x": 1500}
     out, fixes = validate_scene_result(raw, sc, 1.5)
     assert out["visual_quality"] == 10 and out["hook_score"] == 0 and out["interest_score"] == 7
     assert out["story_role"] == "supporting" and out["camera_motion"] == "unknown"
     assert 10.0 <= out["recommended_start"] < out["recommended_end"] <= 16.0
     assert out["subject_center_x"] == 1.0 and fixes
+    raw2 = {**raw, "subject_center_x": 250}         # Qwen-VL tra toa do 0-1000
+    assert validate_scene_result(raw2, sc, 1.5)[0]["subject_center_x"] == 0.25
     # timestamp tuong doi trong scene -> doi sang tuyet doi
     out2, _ = validate_scene_result({**raw, "recommended_start": 1.0, "recommended_end": 4.0}, sc, 1.5)
     assert (out2["recommended_start"], out2["recommended_end"]) == (11.0, 14.0)
@@ -166,8 +168,8 @@ def _scene_with_frame(tmp_path, sid="scene_001", start=0.0, end=3.0):
 def test_analyzer_retry_on_bad_json_and_cache(tmp_path, fake_ollama):
     srv = fake_ollama("bad_json_once")
     jobs = JobManager(tmp_path / "db.sqlite")
-    an = SceneAnalyzer(OllamaClient(srv.host, "qwen3-vl:4b", timeout=10), jobs, max_retries=3)
-    assert an.ai_ok and an.model_key.startswith("qwen3-vl:4b@")
+    an = SceneAnalyzer(OllamaClient(srv.host, "qwen3-vl:4b-instruct", timeout=10), jobs, max_retries=3)
+    assert an.ai_ok and an.model_key.startswith("qwen3-vl:4b-instruct@")
     sc = _scene_with_frame(tmp_path, start=2.0, end=6.0)
     r1 = an.analyze("vid1", "v.mp4", sc)
     assert r1["_source"] == "ai" and an.stats["retries"] == 1
@@ -179,7 +181,7 @@ def test_analyzer_retry_on_bad_json_and_cache(tmp_path, fake_ollama):
 
 def test_analyzer_out_of_range_timestamps_are_clamped(tmp_path, fake_ollama):
     srv = fake_ollama("out_of_range")
-    an = SceneAnalyzer(OllamaClient(srv.host, "qwen3-vl:4b", timeout=10), JobManager(tmp_path / "d.sqlite"))
+    an = SceneAnalyzer(OllamaClient(srv.host, "qwen3-vl:4b-instruct", timeout=10), JobManager(tmp_path / "d.sqlite"))
     sc = _scene_with_frame(tmp_path, start=5.0, end=9.0)
     r = an.analyze("v", "v.mp4", sc)
     assert 5.0 <= r["recommended_start"] < r["recommended_end"] <= 9.0
@@ -194,7 +196,7 @@ def test_ollama_unavailable_falls_back_to_heuristic(tmp_path):
 
 def test_model_unavailable_falls_back(tmp_path, fake_ollama):
     srv = fake_ollama("no_model")
-    an = SceneAnalyzer(OllamaClient(srv.host, "qwen3-vl:4b", timeout=5), JobManager(tmp_path / "d.sqlite"))
+    an = SceneAnalyzer(OllamaClient(srv.host, "qwen3-vl:4b-instruct", timeout=5), JobManager(tmp_path / "d.sqlite"))
     assert not an.ai_ok
     assert an.analyze("v", "v.mp4", _scene_with_frame(tmp_path))["_source"] == "heuristic"
 

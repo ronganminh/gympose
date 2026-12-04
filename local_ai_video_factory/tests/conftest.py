@@ -89,7 +89,7 @@ class FakeOllama:
     """Gia lap /api/tags, /api/chat, /api/ps, /api/version, /api/generate.
     mode: 'ok' | 'bad_json_once' (lan dau tra JSON hong) | 'no_model' | 'out_of_range' (timestamp bia ngoai scene)"""
 
-    def __init__(self, mode: str = "ok", model: str = "qwen3-vl:4b"):
+    def __init__(self, mode: str = "ok", model: str = "qwen3-vl:4b-instruct"):
         self.mode, self.model = mode, model
         self.calls = 0
         self.chat_calls = 0

@@ -108,7 +108,11 @@ class SubtitleGenerator:
         last = None
         for dev, ct in tries:
             try:
-                self._model = WhisperModel(self.model_name, device=dev, compute_type=ct)
+                m = WhisperModel(self.model_name, device=dev, compute_type=ct)
+                if dev == "cuda":            # nap duoc chua chac chay duoc (thieu libcublas/cudnn) -> thu 1s im lang
+                    segs, _ = m.transcribe(np.zeros(16000, dtype=np.float32), language="en")
+                    list(segs)
+                self._model = m
                 LOG.info("faster-whisper %s tren %s (%s)", self.model_name, dev, ct)
                 return self._model
             except Exception as e:  # noqa: BLE001 - thieu cuDNN/CUDA -> CPU

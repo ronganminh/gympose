@@ -13,7 +13,7 @@ logo_path: null                                              # PNG logo (tuy cho
 
 model:
   provider: ollama
-  name: qwen3-vl:4b
+  name: qwen3-vl:4b-instruct   # ban KHONG 'thinking' (qwen3-vl:4b mac dinh suy nghi ~1000 token/anh -> cham 6-7 lan)
   host: http://127.0.0.1:11434
   temperature: 0.2
   timeout: 300            # giay cho 1 request

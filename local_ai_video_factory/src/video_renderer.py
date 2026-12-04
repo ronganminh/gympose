@@ -220,7 +220,8 @@ def render(plan: dict, out: Path, workdir: Path, ass_path: Path | None, cfg,
             tmp.replace(out)
             return {"ok": True, "attempt": k, "options": opt.label, "duration": total,
                     "seconds": round(r.seconds, 1), "errors": errors}
-        why = diagnose(r.stderr)
+        why = ("FFmpeg bi kill (thuong do het RAM)" if r.returncode in (-9, 137)
+               else diagnose(r.stderr))
         errors.append(f"lan {k} ({opt.label}): {why} | {r.tail(4)}")
         LOG.warning("  render lan %d loi: %s", k, why)
         tmp.unlink(missing_ok=True)

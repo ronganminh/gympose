@@ -290,6 +290,7 @@ class Pipeline:
             if plan["subtitles"]["enabled"]:
                 try:
                     cues, sinfo = self._subtitles().transcribe_plan(plan, self.temp)
+                    self._subtitles().release()      # tra RAM/VRAM cho FFmpeg (render nhieu clip ton RAM)
                 except Exception as e:  # noqa: BLE001 - phu de hong khong lam hong ca video
                     sinfo = {"enabled": False, "reason": f"loi whisper: {e}"}
                     LOG.warning("  phu de loi: %s", e)
@@ -310,7 +311,10 @@ class Pipeline:
             qc = {"ok": True, "skipped": True}
             if self.cfg["automation"].get("auto_qc", True):
                 need_audio = True
-                qc = quality_checker.check(local_out, plan, self.cfg, require_audio=need_audio)
+                # thoi luong ky vong = timeline thuc te cua lan render thanh cong (che do safe khong co
+                # chuyen canh nen dai hon plan.estimated_duration)
+                qc_plan = {**plan, "estimated_duration": rr["duration"]}
+                qc = quality_checker.check(local_out, qc_plan, self.cfg, require_audio=need_audio)
                 if not qc["ok"]:
                     LOG.warning("  QC khong dat: %s -> render lai che do an toan", qc["problems"])
                     fixed = dict(plan)
@@ -320,7 +324,8 @@ class Pipeline:
                     safe_cfg = Cfg({**self.cfg, "video": {**self.cfg["video"], "preset": "fast", "use_nvenc": False}})
                     rr2 = video_renderer.render(fixed, local_out, work, ass, safe_cfg, self.ffmpeg_log)
                     if rr2["ok"]:
-                        qc = quality_checker.check(local_out, fixed, self.cfg, require_audio=need_audio)
+                        qc = quality_checker.check(local_out, {**fixed, "estimated_duration": rr2["duration"]},
+                                                   self.cfg, require_audio=need_audio)
                         plan = fixed if qc["ok"] else plan
                     if not qc["ok"]:
                         raise RuntimeError("QC khong dat sau khi render lai: " + "; ".join(qc["problems"]))

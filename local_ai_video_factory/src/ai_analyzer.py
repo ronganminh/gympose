@@ -129,6 +129,10 @@ class OllamaClient:
         if sec > 60:
             LOG.warning("Ollama cham: %.0fs/request (%s token, load %.0fs) - kiem tra GPU o cell 8", sec,
                         js.get("eval_count"), (js.get("load_duration") or 0) / 1e9)
+        if js.get("message", {}).get("thinking") and not getattr(self, "_warned_think", False):
+            self._warned_think = True
+            LOG.warning("Model %s van 'suy nghi' du da tat (think=false) -> cham + ton token. "
+                        "Nen dung ban instruct, vd qwen3-vl:4b-instruct", self.model)
         return parse_json_loose(js.get("message", {}).get("content", ""))
 
 
@@ -170,7 +174,10 @@ def validate_scene_result(d: dict, sc: Scene, min_clip: float) -> tuple[dict, li
     cam = str(d.get("camera_motion", "unknown")).lower().strip()
     out["camera_motion"] = cam if cam in CAMERA else "unknown"
     try:
-        out["subject_center_x"] = round(clamp(float(d.get("subject_center_x", 0.5)), 0, 1), 3)
+        cx = float(d.get("subject_center_x", 0.5))
+        if cx > 1:                       # Qwen-VL hay dung toa do 0-1000 du schema ghi 0-1 (do that: 500)
+            cx = cx / 1000
+        out["subject_center_x"] = round(clamp(cx, 0, 1), 3)
     except (TypeError, ValueError):
         out["subject_center_x"] = 0.5
     out["has_on_screen_text"] = bool(d.get("has_on_screen_text", False))

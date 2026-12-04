@@ -46,7 +46,7 @@ Notebook tự tạo các thư mục này ở cell 2.
 | 4 | Cài FFmpeg + font DejaVu (có dấu tiếng Việt) |
 | 5 | Cài Ollama |
 | 6 | Khởi động `ollama serve` (chạy nền) |
-| 7 | Tải `qwen3-vl:4b` (~3–4 GB, chỉ lần đầu của mỗi runtime) |
+| 7 | Tải `qwen3-vl:4b-instruct` (~3–4 GB, chỉ lần đầu của mỗi runtime) |
 | 8 | Nạp model, kiểm tra model nằm trên VRAM (`/api/ps`) |
 | 9 | Đọc config, tự chọn profile (gpu / low_vram / cpu) |
 | 10 | Quét input, hiện bảng trạng thái từng video |
@@ -67,7 +67,7 @@ VF__video__target_duration=45 python scripts/run_pipeline.py   # ghi đè config
 
 ## 3. Model
 
-- Mặc định dùng `qwen3-vl:4b` (`model.name`). Có thể đổi sang model vision khác có trên Ollama.
+- Mặc định dùng `qwen3-vl:4b-instruct` (`model.name`): Qwen3-VL 4B bản *instruct*. Tag `qwen3-vl:4b` mặc định là bản *thinking*: Ollama vẫn cho nó "suy nghĩ" khoảng 1000 token mỗi ảnh dù đã tắt, nên chậm hơn 6–7 lần (đo trên T4: 60s so với 8s mỗi scene). Có thể đổi sang model vision khác có trên Ollama.
 - Runtime Colab mới sẽ phải tải lại model. Muốn giữ model trên Drive thì đặt `"model": {"models_dir": "/content/drive/MyDrive/VideoFactory/ollama_models"}`. Cách này tải 1 lần nhưng mỗi lần nạp model từ Drive sẽ chậm hơn.
 - Model chỉ được gửi **ảnh frame đại diện** đã thu nhỏ (`image_max_side`), không gửi cả video.
 - Ollama trả JSON theo schema (`format`). JSON sai thì hỏi lại tối đa `max_retries` lần. Mốc thời gian vượt khỏi scene thì bị kẹp lại. Model không trả được kết quả thì dùng điểm heuristic, và mô tả để trống (không bịa nội dung).
