@@ -22,7 +22,9 @@ Video đầu ra: **1080×1920, H.264 (yuv420p) + AAC, 30fps, faststart**, mặc 
 
 ```
 MyDrive/VideoFactory/
-├── input/    ← bỏ clip vào đây (.mp4 .mov .mkv .avi .webm)
+├── raw/      ← video tập DÀI chưa cắt: notebook tự nhận diện + cắt clip TAP/POSE rồi đưa sang input/
+├── segments/ ← kết quả gympose: timeline.csv + clip theo nhãn NGHI/POSE/TAP/KHONG_RO (tự tạo)
+├── input/    ← clip ngắn (.mp4 .mov .mkv .avi .webm): tự bỏ vào, hoặc do bước trích xuất chép sang
 ├── output/   ← video thành phẩm + .plan.json (tự tạo)
 ├── music/    ← (tuỳ chọn) nhạc nền của bạn .mp3/.m4a/.wav
 └── state/    ← SQLite tiến độ + log (tự tạo; ĐỪNG xoá nếu muốn resume)
@@ -34,6 +36,7 @@ Notebook tự tạo các thư mục này ở cell 2.
 
 1. Mở `notebooks/video_factory_colab.ipynb` trên Colab.
 2. Chọn **Runtime → Change runtime type → T4 GPU**.
+   Cách mở nhanh: https://colab.research.google.com/github/Juliolayme/gympose/blob/main/local_ai_video_factory/notebooks/video_factory_colab.ipynb (lần đầu cho Colab quyền đọc repo private), rồi bấm *Sao chép vào Drive*.
 3. Thêm Colab Secret `github_token` (biểu tượng chìa khoá bên trái): token GitHub có quyền `repo` vì repo đang private. Nhớ bật *Notebook access*.
 4. Chọn **Runtime → Run all**.
 
@@ -43,6 +46,7 @@ Notebook tự tạo các thư mục này ở cell 2.
 | 1 | Kiểm tra GPU, VRAM, RAM, ổ đĩa |
 | 2 | Mount Drive, tạo thư mục |
 | 3 | Clone code + `pip install -r requirements.txt` |
+| 3B | **Trích xuất (gympose)**: video trong `raw/` (hoặc link Drive ở `RAW_INPUT`) → nhận diện NGHI/POSE/TAP/KHONG_RO → cắt clip vào `segments/` → chép clip thuộc `EXTRACT_LABELS` (mặc định TAP + POSE) sang `input/`. Video đã trích xuất thì bỏ qua. `EXTRACT = False` để tắt |
 | 4 | Cài FFmpeg + font DejaVu (có dấu tiếng Việt) |
 | 5 | Cài Ollama |
 | 6 | Khởi động `ollama serve` (chạy nền) |
