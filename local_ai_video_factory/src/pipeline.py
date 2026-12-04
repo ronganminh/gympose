@@ -344,13 +344,18 @@ class Pipeline:
             return False
 
     def _unload_vision_model(self) -> None:
-        """Giai phong VRAM cho whisper/render khi VRAM thap."""
+        """Go model vision (keep_alive=0) de tra RAM/VRAM cho whisper + FFmpeg; doi toi khi /api/ps het model."""
         if not self.client:
             return
         try:
             requests.post(f"{self.client.host}/api/generate", json={"model": self.client.model, "keep_alive": 0},
                           timeout=30)
-        except requests.RequestException:
+            for _ in range(30):
+                if not requests.get(f"{self.client.host}/api/ps", timeout=5).json().get("models"):
+                    LOG.info("Da go %s khoi bo nho truoc khi render", self.client.model)
+                    return
+                time.sleep(1)
+        except (requests.RequestException, ValueError):
             pass
 
     # ================================================================ run
@@ -366,7 +371,18 @@ class Pipeline:
             self.analyze_video(v)
         rids = self.group(flush=flush)
         todo = [r["id"] for r in self.jobs.renders("pending", "planning", "rendering", "quality_check")]
-        if todo and self.profile.get("mode") == "low_vram":
+        # lap plan cho TAT CA render truoc (can AI de dat tieu de), roi moi go model vision khoi RAM/VRAM:
+        # tren Colab, Ollama runner + FFmpeg + whisper chung 1 memory cgroup -> render nhieu clip bi OOM-kill
+        for rid in todo:
+            r = self.jobs.get_render(rid)
+            if not r.get("plan") or r["status"] in ("pending", "planning"):
+                try:
+                    self.plan_render(rid)
+                except Exception as e:  # noqa: BLE001
+                    LOG.exception("  Lap plan %s loi", rid)
+                    self.jobs.fail_render(rid, f"{type(e).__name__}: {e}")
+        todo = [r["id"] for r in self.jobs.renders("rendering", "quality_check")]
+        if todo:
             self._unload_vision_model()
         for rid in todo:
             LOG.info("Render %s", rid)
