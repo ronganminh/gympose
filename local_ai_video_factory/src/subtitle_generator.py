@@ -13,6 +13,8 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
+
 from .utils import LOG, run
 
 
@@ -138,13 +140,15 @@ class SubtitleGenerator:
             for c, off in zip(plan["clips"], offs):
                 if not c.get("has_audio"):
                     continue
-                wav = Path(td) / f"c{c['index']}.wav"
+                pcm = Path(td) / f"c{c['index']}.f32"
+                # tu giai ma bang FFmpeg -> numpy (khong phu thuoc PyAV: ban PyAV tren Colab co the lech faster-whisper)
                 r = run(["ffmpeg", "-y", "-v", "error", "-ss", f"{c['start']:.3f}", "-to", f"{c['end']:.3f}",
-                         "-i", c["source"], "-vn", "-ac", "1", "-ar", "16000", str(wav)], timeout=300)
-                if not r.ok or not wav.exists():
+                         "-i", c["source"], "-vn", "-ac", "1", "-ar", "16000", "-f", "f32le", str(pcm)], timeout=300)
+                if not r.ok or not pcm.exists() or pcm.stat().st_size < 16000 * 4 * 0.3:
                     continue
+                audio = np.fromfile(pcm, dtype=np.float32)
                 audio_total += c["end"] - c["start"]
-                segs, tinfo = model.transcribe(str(wav), language=self.language or self.detected_language,
+                segs, tinfo = model.transcribe(audio, language=self.language or self.detected_language,
                                                word_timestamps=True, vad_filter=True, beam_size=5,
                                                condition_on_previous_text=False)
                 if not self.detected_language and tinfo.language_probability >= 0.6:
