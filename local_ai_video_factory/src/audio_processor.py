@@ -15,8 +15,10 @@ def music_input_args(plan: dict) -> list[str]:
     return ["-stream_loop", "-1", "-i", str(src)] if src and Path(src).exists() else []
 
 
-def audio_filter(plan: dict, total: float, orig_label: str, music_label: str | None) -> tuple[str, str]:
-    """orig_label: track audio da ghep cua cac clip (im lang o clip khong co tieng). Tra (filter, nhan ra)."""
+def audio_filter(plan: dict, total: float, orig_label: str, music_label: str | None,
+                 sfx_label: str | None = None) -> tuple[str, str]:
+    """orig_label: track audio da ghep cua cac clip (im lang o clip khong co tieng).
+    sfx_label: track sound effect da dat san thoi diem (WAV do fx.build_sfx_track tao). Tra (filter, nhan ra)."""
     au = plan.get("audio") or {}
     fade_in = min(float(au.get("fade_in", 1.0)), total / 4)
     fade_out = min(float(au.get("fade_out", 2.0)), total / 3)
@@ -45,7 +47,13 @@ def audio_filter(plan: dict, total: float, orig_label: str, music_label: str | N
     else:
         parts.append("[orig]anull[mix]")
     last = "mix"
-    if au.get("loudnorm", True) and (use_orig or music_label):
+    if sfx_label:
+        parts.append(f"{sfx_label}aformat=sample_rates=48000:channel_layouts=stereo,apad,atrim=0:{total:.3f},"
+                     f"asetpts=N/SR/TB[sfx]")
+        # amix chia doi bien do -> volume=2 bu lai (giu nguyen muc nhac + SFX)
+        parts.append("[mix][sfx]amix=inputs=2:duration=first:dropout_transition=0,volume=2[mixs]")
+        last = "mixs"
+    if au.get("loudnorm", True) and (use_orig or music_label or sfx_label):
         lufs = float(au.get("target_lufs", -14))
         parts.append(f"[{last}]loudnorm=I={lufs}:TP=-1.5:LRA=11,aresample=48000[ln]")
         last = "ln"

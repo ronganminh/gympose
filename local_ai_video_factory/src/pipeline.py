@@ -291,9 +291,10 @@ class Pipeline:
                                    float(e["max_clip_duration"]), float(e.get("hook_max_seconds") or 3.0))
         story.clips = clips
         LOG.info("  beat sync: %.1f BPM, %d/%d diem cat dung beat", info["bpm"], hit, len(clips))
+        all_beats = beat_grid(info, total, offset, 1)
         return story, offset, {"applied": True, "bpm": info["bpm"], "confidence": info["confidence"],
                                "beats_per_cut": int(e.get("beats_per_cut", 1)), "snapped": hit,
-                               "clips": len(clips), "music_offset": round(offset, 3)}
+                               "clips": len(clips), "music_offset": round(offset, 3), "_beats": all_beats}
 
     def plan_render(self, rid: str) -> dict:
         r = self.jobs.get_render(rid)
@@ -312,9 +313,12 @@ class Pipeline:
         if music[0] and e.get("beat_sync"):
             story, music_offset, beat_info = self._beat_sync(story, music[0], rid)
         logo = self.cfg.get("logo_path")
-        plan = edit_planner.build_plan(story, rid, self.cfg, music, logo, music_offset, beat_info)
+        beats = (beat_info or {}).pop("_beats", None)
+        plan = edit_planner.build_plan(story, rid, self.cfg, music, logo, music_offset, beat_info, beats)
         durs = edit_planner.source_durations_from([c["source"] for c in plan["clips"]])
         plan, fixes = edit_planner.finalize_plan(plan, durs)
+        if fixes:
+            edit_planner.apply_fx(plan, self.cfg, beats)
         if plan["estimated_duration"] < float(vcfg["min_duration"]):
             plan["min_duration"] = round(plan["estimated_duration"], 2)
             plan["notes"] = [f"nguon chi du cho {plan['estimated_duration']:.1f}s (< min_duration)"]
@@ -382,7 +386,7 @@ class Pipeline:
                 if not qc["ok"]:
                     LOG.warning("  QC khong dat: %s -> render lai che do an toan", qc["problems"])
                     fixed = dict(plan)
-                    fixed["clips"] = [{**c, "zoom": False, "transition": "cut", "transition_duration": 0.0}
+                    fixed["clips"] = [{**c, "zoom": False, "punch": [], "transition": "cut", "transition_duration": 0.0}
                                       for c in plan["clips"]]
                     fixed["estimated_duration"] = edit_planner.timeline_duration(fixed)
                     safe_cfg = Cfg({**self.cfg, "video": {**self.cfg["video"], "preset": "fast", "use_nvenc": False}})

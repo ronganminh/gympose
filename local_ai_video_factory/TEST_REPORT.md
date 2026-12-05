@@ -95,7 +95,24 @@ Kịch bản trùng, hỏng, kill giữa lúc render rồi resume trên Colab: �
 
 Chưa chạy trên Colab và chưa thử với video viral thật.
 
-## 4. Chưa kiểm chứng
+## 4. Punch zoom + sound effect + notebook A/B (2026-12-05, chỉ chạy trên Windows)
+
+Bộ pytest: **63 test đạt** (thêm 10 test trong `tests/test_fx.py`).
+
+| Kiểm tra | Kết quả |
+|---|---|
+| Mốc punch (điểm cắt, đỉnh flash, mỗi 2 beat), mốc SFX | Đúng vị trí tính tay; cùng `render_id` thì ra y hệt |
+| Render hình tĩnh (smptebars) có punch | Khung lúc punch khác khung thường (lệch trung bình > 4), ngoài punch hình đứng yên (< 2) |
+| Âm thanh render có SFX | Có tiếng dập ở điểm cắt 2.0s, im lặng giữa clip |
+| File SFX của người dùng (`hit*.wav` 1 kHz) | Dùng đúng file đó (đỉnh phổ 1 kHz) thay cho SFX tổng hợp |
+| Pipeline đầy đủ bật punch + SFX | Render lần "full", QC đạt |
+| Render lại video A thành B (`fx_rerender`) | Giữ nguyên clip, điểm cắt, nhạc; thời lượng lệch < 0.15s; chạy lại thì bỏ qua; bản ghép A\|B đúng kích thước |
+| Cell 5–7 của `video_factory_fx_colab.ipynb` chạy trên máy với video A thật từ pipeline | B: 11 punch, 5 SFX, QC đạt; có file A\|B |
+| RAM / thời gian 24 clip 1080×1920 (nguồn testsrc2 1080×1920, nặng hơn nguồn ở mục 3) | Không hiệu ứng: 4.47 GB, 18.3s. Có punch + SFX: 4.64 GB, 19.5s |
+
+Mặc định cả hai hiệu ứng **tắt**, nên notebook chính vẫn render như cũ. Chưa chạy trên Colab, và chưa nghe thử trên nhạc thật.
+
+## 5. Chưa kiểm chứng
 
 - Phụ đề trên video có nhiều lời nói thật bằng tiếng Việt. Mới test giọng TTS tiếng Anh, và video thật có ít lời.
 - Whisper trên GPU Colab (hiện chạy CPU do thiếu cuBLAS 12).

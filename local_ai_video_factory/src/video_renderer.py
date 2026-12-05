@@ -14,6 +14,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from .audio_processor import audio_filter, music_input_args
+from .fx import build_sfx_track, clip_starts, zoom_expr
 from .utils import LOG, run
 
 PRESETS = {"fast": ("veryfast", 23), "balanced": ("fast", 20), "high": ("slow", 18)}
@@ -28,6 +29,7 @@ class RenderOptions:
     logo: bool = True
     loudnorm: bool = True
     blur_fill: bool = True
+    sfx: bool = True
     preset: str = "balanced"
     nvenc: bool = False
     threads: int = 0
@@ -38,7 +40,8 @@ def _num(x: float) -> str:
     return f"{x:.3f}".rstrip("0").rstrip(".") if "." in f"{x:.3f}" else str(x)
 
 
-def _clip_video_chain(i: int, c: dict, W: int, H: int, fps: int, opt: RenderOptions, zoom_amount: float) -> str:
+def _clip_video_chain(i: int, c: dict, W: int, H: int, fps: int, opt: RenderOptions, zoom_amount: float,
+                      punch: dict | None = None) -> str:
     D = float(c["duration"])
     f = []
     cr = c.get("crop")
@@ -64,10 +67,14 @@ def _clip_video_chain(i: int, c: dict, W: int, H: int, fps: int, opt: RenderOpti
                  f":x='max(0,min(iw-ow,{sx:.3f}*iw-ow/2))':y='(ih-oh)/2',"
                  f"scale={W}:{H}:flags=lanczos")
     post = [f"fps={fps}"]
-    if opt.zoom and c.get("zoom"):
+    if opt.zoom:
         n = max(1, int(round(D * fps)))
-        post.append(f"zoompan=z='min(1+{zoom_amount:.4f}*on/{n},1+{zoom_amount:.4f})'"
-                    f":x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={W}x{H}:fps={fps}")
+        hits = [h for h in (c.get("punch") or []) if 0 <= h < D] if punch else []
+        z = zoom_expr(hits, float(punch["amount"]) if punch else 0.0, float(punch["duration"]) if punch else 0.3,
+                      fps, zoom_amount if c.get("zoom") else 0.0, n)
+        if z:
+            post.append(f"zoompan=z='{z}'"
+                        f":x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':d=1:s={W}x{H}:fps={fps}")
     col = c.get("color") or {}
     if col and (col.get("brightness", 0) or col.get("contrast", 1) != 1 or col.get("saturation", 1) != 1):
         post.append(f"eq=brightness={col.get('brightness', 0):.3f}:contrast={col.get('contrast', 1):.3f}"
@@ -88,7 +95,7 @@ def _clip_audio_chain(i: int, c: dict, use_original: bool) -> str:
 
 
 def build_command(plan: dict, out: Path, ass_name: str | None, opt: RenderOptions,
-                  zoom_amount: float = 0.06) -> tuple[list[str], float]:
+                  zoom_amount: float = 0.06, sfx_path: Path | None = None) -> tuple[list[str], float]:
     W, H = (int(x) for x in str(plan["resolution"]).lower().split("x"))
     fps = int(plan["fps"])
     clips = plan["clips"]
@@ -109,10 +116,14 @@ def build_command(plan: dict, out: Path, ass_name: str | None, opt: RenderOption
     if margs:
         cmd += margs
         music_idx, nxt = nxt, nxt + 1
+    sfx_idx = None
+    if opt.sfx and sfx_path and Path(sfx_path).exists():
+        cmd += ["-i", str(sfx_path)]
+        sfx_idx, nxt = nxt, nxt + 1
 
     fc: list[str] = []
     for i, c in enumerate(clips):
-        fc.append(_clip_video_chain(i, c, W, H, fps, opt, zoom_amount))
+        fc.append(_clip_video_chain(i, c, W, H, fps, opt, zoom_amount, plan.get("punch_zoom")))
         fc.append(_clip_audio_chain(i, c, use_orig))
     # ---- noi clip
     L = float(clips[0]["duration"])
@@ -149,7 +160,8 @@ def build_command(plan: dict, out: Path, ass_name: str | None, opt: RenderOption
     plan_audio = dict(plan)
     if not opt.loudnorm:
         plan_audio = {**plan, "audio": {**au, "loudnorm": False}}
-    afc, alabel = audio_filter(plan_audio, total, al, f"[{music_idx}:a]" if music_idx is not None else None)
+    afc, alabel = audio_filter(plan_audio, total, al, f"[{music_idx}:a]" if music_idx is not None else None,
+                               f"[{sfx_idx}:a]" if sfx_idx is not None else None)
     fc.append(afc)
 
     cmd += ["-filter_complex", ";".join(fc), "-map", "[vout]", "-map", alabel]
@@ -187,9 +199,23 @@ def diagnose(stderr: str) -> str:
 
 def attempt_plan(base: RenderOptions) -> list[RenderOptions]:
     safe = replace(base, zoom=False, transitions=False, preset="fast", nvenc=False, label="safe")
-    minimal = replace(safe, subtitles=False, logo=False, loudnorm=False, blur_fill=False, preset="fast",
+    minimal = replace(safe, subtitles=False, logo=False, loudnorm=False, blur_fill=False, sfx=False, preset="fast",
                       threads=2, label="minimal")
     return [replace(base, label="full"), safe, minimal]
+
+
+def _sfx_track(plan: dict, opt: RenderOptions, workdir: Path) -> Path | None:
+    """File WAV chua moi sound effect, dat dung timeline cua lan render nay (co/khong chuyen canh)."""
+    sx = plan.get("sfx") or {}
+    if not opt.sfx or not sx.get("events"):
+        return None
+    try:
+        starts, total = clip_starts(plan["clips"], opt.transitions)
+        return build_sfx_track(sx["events"], starts, total, workdir / f"sfx_{opt.label}.wav",
+                               sx.get("folder"), float(sx.get("volume", 0.5)))
+    except Exception as e:  # noqa: BLE001 - SFX hong khong lam hong ca video
+        LOG.warning("  bo sound effect: %s", e)
+        return None
 
 
 def render(plan: dict, out: Path, workdir: Path, ass_path: Path | None, cfg,
@@ -209,7 +235,8 @@ def render(plan: dict, out: Path, workdir: Path, ass_path: Path | None, cfg,
     errors = []
     for k, opt in enumerate(attempt_plan(base), 1):
         tmp = out.with_name(out.stem + ".rendering.mp4")
-        cmd, total = build_command(plan, tmp.resolve(), ass_name, opt, zoom_amount)
+        sfx_path = _sfx_track(plan, opt, workdir)
+        cmd, total = build_command(plan, tmp.resolve(), ass_name, opt, zoom_amount, sfx_path)
         LOG.info("  render lan %d (%s): %d clip, %.1fs", k, opt.label, len(plan["clips"]), total)
         r = run(cmd, timeout=max(600, total * 60), cwd=workdir)
         if log_file:

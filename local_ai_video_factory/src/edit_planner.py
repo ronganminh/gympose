@@ -7,6 +7,7 @@ from __future__ import annotations
 import copy
 from pathlib import Path
 
+from .fx import punch_times, sfx_events
 from .story_generator import Story, choose_transition
 from .utils import LOG, clamp, ffprobe, text_hash
 
@@ -52,7 +53,9 @@ def _color(m: dict, enabled: bool) -> dict:
 
 
 def build_plan(story: Story, render_id: str, cfg, music: tuple[str | None, float],
-               logo: str | None = None, music_offset: float = 0.0, beat_info: dict | None = None) -> dict:
+               logo: str | None = None, music_offset: float = 0.0, beat_info: dict | None = None,
+               beats: list[float] | None = None) -> dict:
+    """beats: moc beat tren timeline video (sau khi cat theo beat) -> punch zoom roi dung nhip."""
     e, v, a = cfg["editing"], cfg["video"], cfg["audio"]
     clips = []
     for i, sc in enumerate(story.clips):
@@ -114,8 +117,26 @@ def build_plan(story: Story, render_id: str, cfg, music: tuple[str | None, float
     }
     if beat_info:
         plan["beat_sync"] = beat_info
+    apply_fx(plan, cfg, beats)
     plan["estimated_duration"] = timeline_duration(plan)
     plan["plan_hash"] = text_hash(plan["clips"], plan["audio"])
+    return plan
+
+
+def apply_fx(plan: dict, cfg, beats: list[float] | None = None) -> dict:
+    """Punch zoom theo beat + sound effect (mac dinh tat). Goi lai sau fix_plan (clip co the bi bo/cat)."""
+    e, s = cfg["editing"], cfg.get("sfx") or {}
+    clips = plan["clips"]
+    for c, hits in zip(clips, punch_times(clips, beats, e)):
+        c["punch"] = hits
+    plan.pop("punch_zoom", None)
+    plan.pop("sfx", None)
+    if e.get("punch_zoom"):
+        plan["punch_zoom"] = {"amount": float(e.get("punch_zoom_amount", 0.12)),
+                              "duration": float(e.get("punch_zoom_duration", 0.3))}
+    ev = sfx_events(clips, s, plan.get("render_id", ""))
+    if ev:
+        plan["sfx"] = {"events": ev, "folder": cfg.get("sfx_folder"), "volume": float(s.get("volume", 0.5))}
     return plan
 
 

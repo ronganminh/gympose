@@ -10,6 +10,7 @@ output_folder: /content/drive/MyDrive/VideoFactory/output    # video thanh pham
 music_folder: /content/drive/MyDrive/VideoFactory/music      # nhac nen cua ban (tuy chon, co the trong)
 state_folder: /content/drive/MyDrive/VideoFactory/state      # SQLite + log + cache (song sot khi Colab bi ngat)
 temp_folder: /content/temp_video_factory                     # file tam tren runtime (mat khi ngat la binh thuong)
+sfx_folder: null          # SFX cua ban (tuy chon): whoosh*.wav, hit*.wav ... trong (null/khong co = tu tong hop)
 logo_path: null                                              # PNG logo (tuy chon), vd /content/drive/MyDrive/VideoFactory/logo.png
 
 model:
@@ -64,6 +65,11 @@ editing:
   beat_min_confidence: 0.1  # nhac khong ro nhip (do tin cay thap) -> khong ep theo beat
   zoom: true              # zoom nhe (Ken Burns) cho clip tinh
   zoom_amount: 0.06
+  punch_zoom: false       # zoom "giat" kieu edit gym: phong to nhanh roi tro ve, ngay diem cat + moi N beat
+  punch_zoom_amount: 0.12 # 0.12 = phong to 12%
+  punch_zoom_duration: 0.3  # giay de tro ve khung goc
+  punch_every_beats: 2    # giat them moi N beat ben trong clip (0 = chi giat o diem cat)
+  punch_on_cut: true      # giat ngay khi vao clip moi
   color_normalize: true
   auto_subtitle: true     # faster-whisper khi clip co loi noi
   auto_music: true
@@ -99,6 +105,14 @@ audio:
   fade_out: 2.0
   loudnorm: true          # chuan hoa do to (-14 LUFS, chuan TikTok/Shorts)
   target_lufs: -14
+
+sfx:                      # sound effect (tu tong hop bang numpy - khong ban quyen; hoac file cua ban trong sfx_folder)
+  enabled: false
+  volume: 0.5             # muc SFX truoc khi chuan hoa do to chung
+  whoosh_on: [fadewhite, fadeblack, fade, dissolve]   # chuyen canh co tieng "vut"
+  hit_on_flash: true      # tieng "dap" bass dung diem flash trang / den
+  hit_on_start: true      # tieng "dap" o khung dau video
+  hit_every_cuts: 4       # moi 4 lan cat thang co 1 tieng dap nhe (0 = tat)
 
 scanner:
   extensions: [".mp4", ".mov", ".mkv", ".avi", ".webm"]

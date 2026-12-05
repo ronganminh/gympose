@@ -126,6 +126,15 @@ Lần chạy sau thêm buổi mới của cùng tài khoản → clip mới thà
 - Tối đa 24 clip / video để không tràn RAM khi render (đo: 15 clip 2.4 GB, 24 clip 3.4 GB ở 1080×1920). Nhịp quá dày thì rút ngắn thời lượng.
 - Chưa đo: zoom/whip, speed ramp, hiệu ứng chữ, sound effect, màu. Cách đo nhịp cắt phỏng theo `open-edits/reverse-engineer` (MIT).
 
+**Punch zoom + sound effect** (mặc định **tắt**; bật bằng `editing.punch_zoom: true`, `sfx.enabled: true`):
+- Punch zoom: hình phóng to nhanh `punch_zoom_amount` (12%) rồi trở về trong `punch_zoom_duration` (0.3s). Xảy ra ngay điểm cắt (đỉnh flash) và mỗi `punch_every_beats` beat bên trong clip. Render bằng `zoompan`. Đo ở 24 clip 1080×1920: thêm 0.17 GB RAM, chậm hơn ~7%.
+- Sound effect: whoosh trước chuyển cảnh flash/fade, tiếng dập bass ở flash, ở khung đầu và mỗi `hit_every_cuts` lần cắt thẳng.
+  - Âm thanh **tự tổng hợp** bằng numpy (không bản quyền), hoặc dùng file của bạn trong `sfx_folder` (`whoosh*.wav`, `hit*.wav`).
+  - Mọi SFX ghép sẵn thành 1 file WAV, FFmpeg chỉ thêm 1 input. Lần render "an toàn" (bỏ chuyển cảnh) tự tính lại thời điểm.
+- **So sánh A/B:** `notebooks/video_factory_fx_colab.ipynb` lấy video notebook chính đã xong (`output/*.plan.json`) và render lại cùng clip, cùng nhạc, chỉ thêm hiệu ứng, ra `output_fx/`, kèm bản ghép A|B trong `compare/`.
+  - Không cần GPU/Ollama, nên chạy song song với notebook chính được.
+  - Code tương ứng: `src/fx_rerender.py`.
+
 ## 5. Resume và chống trùng
 
 - Mỗi video được nhận dạng bằng hash nội dung, nên đổi tên file vẫn bị coi là trùng.
@@ -157,11 +166,13 @@ Lần chạy sau thêm buổi mới của cùng tài khoản → clip mới thà
 
 ```
 local_ai_video_factory/
-├── notebooks/video_factory_colab.ipynb
+├── notebooks/video_factory_colab.ipynb       (notebook chính)
+├── notebooks/video_factory_fx_colab.ipynb    (so sánh A/B: zoom + sound effect)
 ├── config/settings.yaml
 ├── src/            environment, drive_manager, job_manager, video_scanner, scene_detector,
 │                   frame_extractor, ai_analyzer, clip_ranker, story_generator, edit_planner,
-│                   subtitle_generator, audio_processor, video_renderer, quality_checker, pipeline
+│                   subtitle_generator, audio_processor, video_renderer, quality_checker, pipeline,
+│                   beat_detector, style_learner, fx (punch zoom + SFX), fx_rerender (A/B)
 ├── scripts/run_pipeline.py
 ├── tests/          test_units, test_integration (FFmpeg thật + Ollama giả), test_subtitles_real
 ├── output_examples/
