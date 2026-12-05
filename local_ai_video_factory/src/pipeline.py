@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 import shutil
 import time
 from pathlib import Path
@@ -27,6 +28,32 @@ from .subtitle_generator import SubtitleGenerator, write_ass
 from .utils import LOG, atomic_write_text, safe_name, setup_logging, text_hash
 from .video_scanner import (analysis_source, check_stable, content_shape, detect_letterbox, hash_file,
                             list_candidates, probe_video)
+
+
+_SEP = r"[\s_.\-]+"
+_TK_RE = re.compile(r"^\s*TK" + _SEP + r"(?P<acc>.+?)" + _SEP +
+                    r"(?P<y>\d{4})[\s_.\-](?P<m>\d{1,2})[\s_.\-](?P<d>\d{1,2})(?!\d)", re.I)
+
+
+def source_key(name: str, mode: str = "account") -> str | None:
+    """Khoa gom nhom theo video goc. None = khong xac dinh (gom theo thu tu nhu cu).
+    Ten clip tu buoc trich xuat: '<ten goc>__<NHAN>__<clip>.mp4'. Ten goc kieu
+    'TK hung dang fitness 2026 06 17 12 38 20_part02' / 'TK_tuanteps_2026.06.24_20-32-04'."""
+    if not mode or mode == "none":
+        return None
+    stem = Path(name).stem
+    has_src = "__" in stem
+    src = stem.split("__")[0] if has_src else stem
+    m = _TK_RE.match(src)
+    if m and mode in ("account", "account_date"):
+        acc = re.sub(_SEP, " ", m["acc"]).strip().lower()
+        if mode == "account_date":
+            acc += f" {int(m['y']):04d}-{int(m['m']):02d}-{int(m['d']):02d}"
+        return "tk:" + acc
+    if not has_src:
+        return None                         # clip tu bo vao input/ -> khong biet nguon
+    base = re.sub(r"[_\s-]*part\d+$", "", src, flags=re.I)
+    return "file:" + re.sub(_SEP, " ", base).strip().lower()
 
 
 class Pipeline:
@@ -186,6 +213,17 @@ class Pipeline:
             self.jobs.update_video(v["id"], render_id="none", error="khong co scene dung duoc")
         groups: list[list[dict]] = []
         pool: list[dict] = []
+        by_src: dict[str, list[dict]] = {}
+        src_mode = e.get("group_by_source", "none")
+        for v in list(vids):
+            k = source_key(v["name"], src_mode)
+            if k:
+                by_src.setdefault(k, []).append(v)
+                vids.remove(v)
+        for k, g in by_src.items():
+            if not flush and sum(self._usable_seconds(v) for v in g) < min_d:
+                continue                    # che do watch: doi them clip cung nguon
+            groups.append(g)                # moi nguon (vd 1 tai khoan TK) -> 1 video thanh pham
         for v in vids:
             if mode == "per_video" or (mode == "auto" and self._usable_seconds(v) >= target):
                 groups.append([v])

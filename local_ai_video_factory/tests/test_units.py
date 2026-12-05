@@ -365,3 +365,53 @@ def test_performance_profile(cfg_factory):
     assert low["mode"] == "low_vram" and low["image_max_side"] <= 512
     big = performance_profile(EnvReport("x", "3", False, gpu_name="T4", vram_total_gb=15, vram_free_gb=14), cfg)
     assert big["mode"] == "gpu" and big["whisper_device"] == "cuda"
+
+
+# ---------------------------------------------------------------- gom theo nguon (TK)
+def test_source_key_tk_names():
+    from src.pipeline import source_key
+    a = source_key("TK hung dang fitness 2026 06 17 12 38 20_part02__TAP__001_12-40s_conf0.93.mp4")
+    b = source_key("TK hung dang fitness 2026 06 18 09 00 00__POSE__003_5-20s_conf0.88.mp4")
+    c = source_key("TK_hung_dang_fitness_2026.06.19_20-32-04__TAP__000_0-9s_conf0.90.mp4")
+    assert a == b == c == "tk:hung dang fitness"
+    assert source_key("TK jordan cao 2026 06 17 14 43 20_part16__TAP__x.mp4") == "tk:jordan cao"
+    assert source_key("TK_trng.sn893_2026.06.24_20-32-04__TAP__x.mp4") == "tk:trng sn893"
+    # cung TK + cung ngay
+    assert source_key("TK hung dang fitness 2026 06 17 12 38 20__TAP__x.mp4", "account_date") == \
+        "tk:hung dang fitness 2026-06-17"
+    assert source_key("TK hung dang fitness 2026 06 18 12 38 20__TAP__x.mp4", "account_date") == \
+        "tk:hung dang fitness 2026-06-18"
+
+
+def test_source_key_other_names():
+    from src.pipeline import source_key
+    assert source_key("clip_tu_bo_vao.mp4") is None                 # khong biet nguon
+    assert source_key("buoi1_part02__TAP__001.mp4") == source_key("buoi1__POSE__002.mp4") == "file:buoi1"
+    assert source_key("TK a 2026 06 17__TAP__x.mp4", "none") is None
+    # mode file: tach rieng tung buoi du cung TK
+    assert source_key("TK a 2026 06 17 10 00 00_part01__TAP__x.mp4", "file") != \
+        source_key("TK a 2026 06 18 10 00 00__TAP__x.mp4", "file")
+
+
+def test_group_by_account(monkeypatch):
+    from src.pipeline import Pipeline
+
+    names = ["TK a 2026 06 17 10 00 00__TAP__1.mp4", "TK b 2026 06 17 11 00 00__TAP__1.mp4",
+             "TK a 2026 06 18 10 00 00_part02__POSE__2.mp4", "tu_bo_1.mp4", "tu_bo_2.mp4",
+             "TK b 2026 06 20 11 00 00__TAP__7.mp4"]
+    vids = [{"id": f"v{i}", "name": n, "usable": 15.0} for i, n in enumerate(names)]
+    made = []
+
+    class J:
+        def unassigned_analyzed(self): return list(vids)
+        def update_video(self, *a, **k): pass
+        def create_render(self, rid, ids, mk): made.append(sorted(ids))
+
+    p = Pipeline.__new__(Pipeline)
+    p.cfg = {"editing": {"grouping": "auto", "max_videos_per_output": 12, "group_by_source": "account"},
+             "video": {"target_duration": 35, "min_duration": 20, "min_source_seconds": None}}
+    p.jobs = J()
+    p._usable_seconds = lambda v: v["usable"]
+    p._analyzer = lambda: type("A", (), {"model_key": "m"})()
+    p.group()
+    assert sorted(made) == sorted([["v0", "v2"], ["v1", "v5"], ["v3", "v4"]])

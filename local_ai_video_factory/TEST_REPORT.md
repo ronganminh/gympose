@@ -6,7 +6,7 @@ Chỉ ghi những gì **đã thực sự chạy**.
 
 | Môi trường | Kết quả |
 |---|---|
-| Windows 11, Python local, FFmpeg local | **39 passed** |
+| Windows 11, Python local, FFmpeg local | **42 passed** (2026-12-05, thêm 3 test gom theo tài khoản TK) |
 | Google Colab T4, Python 3.13, FFmpeg 6.1.1 (commit d5b8def) | Lần 1: 37 passed, 2 failed → sửa → **39 passed** (108s) |
 
 Lỗi ở lần 1 trên Colab: `faster-whisper` gọi `av.open(metadata_errors=...)`, nhưng bản PyAV cài trên Colab không hỗ trợ tham số này.

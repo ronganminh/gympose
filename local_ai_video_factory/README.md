@@ -87,12 +87,20 @@ VF__video__target_duration=45 python scripts/run_pipeline.py   # ghi đè config
 | `video.framing` | `auto` (video ngang → nền mờ, dọc/vuông → crop theo chủ thể), `crop`, `blur_fill` |
 | `video.preset` | `fast` / `balanced` / `high` (chất lượng x264) |
 | `editing.grouping` | `auto` (gom video ngắn chung 1 output, video dài ra riêng), `combined`, `per_video` |
+| `editing.group_by_source` | Gom clip theo video gốc (dựa vào tên clip `<tên gốc>__TAP__...` do bước trích xuất đặt). `account` (mặc định): cùng tài khoản `TK <tên> YYYY MM DD ...` → **1 video thành phẩm**, mọi buổi/part của tài khoản đó gom chung. `account_date`: cùng tài khoản + cùng ngày. `file`: mỗi file gốc riêng. `none`: tắt. Clip tự bỏ vào `input/` (không có tên dạng này) vẫn gom theo `grouping` |
 | `editing.transition` | Tên hiệu ứng `xfade` của FFmpeg: `fade`, `dissolve`, `slideleft`... |
 | `editing.auto_subtitle` | Phụ đề tự động khi clip có lời nói |
 | `editing.text_overlay` | Tiêu đề ngắn ở đầu video, AI viết từ mô tả thật của scene |
 | `audio.*` | Âm lượng nhạc, ducking, fade, loudnorm |
 | `scanner.stable_seconds` | File phải đứng yên N giây mới xử lý (tránh file đang upload dở) |
 | `automation.max_retries` | Số lần thử lại video/render lỗi |
+
+### Ví dụ: 10 video buổi tập
+`raw/` có `TK hung dang fitness 2026 06 17 ....mp4`, `TK hung dang fitness 2026 06 18 ....mp4`, `TK jordan cao 2026 06 17 ..._part16.mp4`...
+1. Cell 3B cắt từng video → `segments/segments_<tên gốc>/` → chép clip TAP/POSE sang `input/` thành `<tên gốc>__TAP__001_....mp4`.
+2. Pipeline phân tích từng clip, rồi gom theo tài khoản: mọi clip của `hung dang fitness` → 1 video, `jordan cao` → 1 video.
+3. Mỗi video chọn tối đa `editing.max_scenes` (15) cảnh hay nhất, dài `target_duration` (35s, tối đa 60s).
+Lần chạy sau thêm buổi mới của cùng tài khoản → clip mới thành **1 video mới** (clip cũ đã dùng không bị gom lại).
 
 ## 5. Resume và chống trùng
 
