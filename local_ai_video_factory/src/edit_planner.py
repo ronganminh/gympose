@@ -7,7 +7,7 @@ from __future__ import annotations
 import copy
 from pathlib import Path
 
-from .story_generator import Story
+from .story_generator import Story, choose_transition
 from .utils import LOG, clamp, ffprobe, text_hash
 
 PLAN_VERSION = 1
@@ -52,12 +52,11 @@ def _color(m: dict, enabled: bool) -> dict:
 
 
 def build_plan(story: Story, render_id: str, cfg, music: tuple[str | None, float],
-               logo: str | None = None) -> dict:
+               logo: str | None = None, music_offset: float = 0.0, beat_info: dict | None = None) -> dict:
     e, v, a = cfg["editing"], cfg["video"], cfg["audio"]
-    trans_on = bool(e.get("auto_transition"))
-    tdur = float(e["transition_duration"]) if trans_on else 0.0
     clips = []
     for i, sc in enumerate(story.clips):
+        tname, tdur = choose_transition(render_id, i, e)
         c = sc.cand
         m = c.scene.metrics
         static = c.ai.get("camera_motion") in ("static", "unknown") and m.get("motion", 0) < 0.03
@@ -70,8 +69,8 @@ def build_plan(story: Story, render_id: str, cfg, music: tuple[str | None, float
             "end": round(sc.end, 3),
             "duration": round(sc.duration, 3),
             "role": sc.role,
-            "transition": (e.get("transition", "fade") if trans_on and i > 0 else "cut"),
-            "transition_duration": tdur if i > 0 else 0.0,
+            "transition": tname,
+            "transition_duration": tdur,
             "speed": sc.speed,
             "framing": _framing(v.get("framing", "auto"), c.shape),
             "crop": c.crop,
@@ -101,6 +100,7 @@ def build_plan(story: Story, render_id: str, cfg, music: tuple[str | None, float
         "audio": {
             "source": music_path,
             "source_duration": round(music_dur, 2),
+            "offset": round(float(music_offset), 3) if music_path else 0.0,
             "volume": float(a["music_volume"]),
             "fade_in": float(a["fade_in"]),
             "fade_out": float(a["fade_out"]),
@@ -112,6 +112,8 @@ def build_plan(story: Story, render_id: str, cfg, music: tuple[str | None, float
         "subtitles": {"enabled": bool(e.get("auto_subtitle")) and any_audio},
         "logo": logo if logo and Path(logo).exists() else None,
     }
+    if beat_info:
+        plan["beat_sync"] = beat_info
     plan["estimated_duration"] = timeline_duration(plan)
     plan["plan_hash"] = text_hash(plan["clips"], plan["audio"])
     return plan

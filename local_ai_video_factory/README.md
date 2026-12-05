@@ -26,7 +26,8 @@ MyDrive/VideoFactory/
 ├── segments/ ← kết quả gympose: timeline.csv + clip theo nhãn NGHI/POSE/TAP/KHONG_RO (tự tạo)
 ├── input/    ← clip ngắn (.mp4 .mov .mkv .avi .webm): tự bỏ vào, hoặc do bước trích xuất chép sang
 ├── output/   ← video thành phẩm + .plan.json (tự tạo)
-├── music/    ← (tuỳ chọn) nhạc nền của bạn .mp3/.m4a/.wav
+├── music/    ← nhạc nền của bạn .mp3/.m4a/.wav (clip cắt từ gympose không có tiếng gốc → nên có nhạc)
+├── reference/← (tuỳ chọn) video viral mẫu để học nhịp cắt / chuyển cảnh / cắt theo beat
 └── state/    ← SQLite tiến độ + log (tự tạo; ĐỪNG xoá nếu muốn resume)
 ```
 
@@ -48,6 +49,7 @@ Notebook tự tạo các thư mục này ở cell 2.
 | 3 | Clone code + `pip install -r requirements.txt` |
 | 3B | **Trích xuất (gympose)**: video trong `raw/` (hoặc link Drive ở `RAW_INPUT`) → nhận diện NGHI/POSE/TAP/KHONG_RO → cắt clip vào `segments/` → chép clip thuộc `EXTRACT_LABELS` (mặc định TAP + POSE) sang `input/`. Video đã trích xuất thì bỏ qua. `EXTRACT = False` để tắt |
 | 4 | Cài FFmpeg + font DejaVu (có dấu tiếng Việt) |
+| 4B | **Học phong cách** từ video trong `reference/` → `state/style/EDITSTYLE.md` + `style.json`, tự áp vào pipeline. Không có video mẫu thì bỏ qua. `LEARN_STYLE = False` để tắt |
 | 5 | Cài Ollama |
 | 6 | Khởi động `ollama serve` (chạy nền) |
 | 7 | Tải `qwen3-vl:4b-instruct` (~3–4 GB, chỉ lần đầu của mỗi runtime) |
@@ -89,6 +91,10 @@ VF__video__target_duration=45 python scripts/run_pipeline.py   # ghi đè config
 | `editing.grouping` | `auto` (gom video ngắn chung 1 output, video dài ra riêng), `combined`, `per_video` |
 | `editing.group_by_source` | Gom clip theo video gốc (dựa vào tên clip `<tên gốc>__TAP__...` do bước trích xuất đặt). `account` (mặc định): cùng tài khoản `TK <tên> YYYY MM DD ...` → **1 video thành phẩm**, mọi buổi/part của tài khoản đó gom chung. `account_date`: cùng tài khoản + cùng ngày. `file`: mỗi file gốc riêng. `none`: tắt. Clip tự bỏ vào `input/` (không có tên dạng này) vẫn gom theo `grouping` |
 | `editing.transition` | Tên hiệu ứng `xfade` của FFmpeg: `fade`, `dissolve`, `slideleft`... |
+| `editing.transition_mix` | Trộn nhiều kiểu chuyển cảnh theo tỉ lệ, vd `{cut: 0.6, fadewhite: 0.4}` |
+| `editing.beat_sync / beats_per_cut` | Cắt đúng beat nhạc, mỗi 1/2/4 beat |
+| `editing.hook_max_seconds` | Clip mở đầu dài tối đa |
+| `style_profile` | Đường dẫn `style.json` học từ video mẫu (cell 4B tự điền) |
 | `editing.auto_subtitle` | Phụ đề tự động khi clip có lời nói |
 | `editing.text_overlay` | Tiêu đề ngắn ở đầu video, AI viết từ mô tả thật của scene |
 | `audio.*` | Âm lượng nhạc, ducking, fade, loudnorm |
@@ -101,6 +107,24 @@ VF__video__target_duration=45 python scripts/run_pipeline.py   # ghi đè config
 2. Pipeline phân tích từng clip, rồi gom theo tài khoản: mọi clip của `hung dang fitness` → 1 video, `jordan cao` → 1 video.
 3. Mỗi video chọn tối đa `editing.max_scenes` (15) cảnh hay nhất, dài `target_duration` (35s, tối đa 60s).
 Lần chạy sau thêm buổi mới của cùng tài khoản → clip mới thành **1 video mới** (clip cũ đã dùng không bị gom lại).
+
+## 4b. Nhạc, chuyển cảnh và học phong cách từ video mẫu
+
+**Cắt theo beat** (`editing.beat_sync: true`, mặc định bật):
+- Tìm BPM và beat của bài nhạc được chọn trong `music/` (numpy + FFmpeg, không gửi nhạc đi đâu), rồi chỉnh độ dài từng clip để điểm cắt (giữa chuyển cảnh) rơi đúng beat.
+- `beats_per_cut`: cắt mỗi 1 / 2 / 4 beat. Nhạc ít nhịp rõ (độ tin cậy < `beat_min_confidence`) thì không ép.
+- Kết quả ghi trong `.plan.json` → `beat_sync` (BPM, số điểm cắt khớp beat).
+
+**Chuyển cảnh trộn** (`editing.transition_mix`), ví dụ `{cut: 0.6, fadewhite: 0.4}`:
+- `cut` = cắt thẳng, `fadewhite` = chớp flash trắng (dài `flash_duration`), `fadeblack` = chớp đen, `fade` = hoà tan.
+- Chọn theo hash nên render lại vẫn ra y hệt.
+
+**Học phong cách** (cell 4B, hoặc `python scripts/learn_style.py --dir reference --out state/style`):
+- Bỏ 5–20 video viral mẫu vào `VideoFactory/reference/`. Chỉ **đo số liệu**, không dùng hình/nhạc của video mẫu.
+- Đo: độ dài shot (trung vị, p10, p90), hook, số cắt/phút, kiểu chuyển cảnh ở mỗi điểm cắt (cut / flash / black / dissolve), BPM, tỉ lệ cắt đúng beat (so với xác suất trúng ngẫu nhiên), độ to LUFS.
+- Suy ra `style.json`: thời lượng, độ dài clip, hook, `transition_mix`, `beat_sync`, `beats_per_cut`, `max_scenes`, `target_lufs`. Thứ tự ưu tiên: `settings.yaml` < `style.json` < `SETTINGS_OVERRIDES` trong notebook.
+- Tối đa 24 clip / video để không tràn RAM khi render (đo: 15 clip 2.4 GB, 24 clip 3.4 GB ở 1080×1920). Nhịp quá dày thì rút ngắn thời lượng.
+- Chưa đo: zoom/whip, speed ramp, hiệu ứng chữ, sound effect, màu. Cách đo nhịp cắt phỏng theo `open-edits/reverse-engineer` (MIT).
 
 ## 5. Resume và chống trùng
 

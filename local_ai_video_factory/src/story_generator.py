@@ -9,8 +9,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+import numpy as np
+
 from .clip_ranker import Candidate
-from .utils import LOG, clamp
+from .utils import LOG, clamp, text_hash
 
 STORY_SCHEMA = {
     "type": "object",
@@ -110,7 +112,7 @@ def order_clips(chosen: list[Candidate]) -> tuple[str, list[tuple[Candidate, str
 
 
 def allocate(seq: list[tuple[Candidate, str]], target: float, min_clip: float, max_clip: float,
-             transition: float) -> list[StoryClip]:
+             transition: float, hook_max: float = 3.0) -> list[StoryClip]:
     """Chia thoi luong cho tung clip trong [min, max], tong (tru chong lap chuyen canh) ~ target."""
     if not seq:
         return []
@@ -124,8 +126,8 @@ def allocate(seq: list[tuple[Candidate, str]], target: float, min_clip: float, m
     total_needed = target + transition * (n - 1)
     lo = [min(min_clip, a) for a in avail]
     hi = [min(max_clip, a) for a in avail]
-    # hook ngan, gon (2-3s) de giu nguoi xem
-    hi[0] = min(hi[0], max(min_clip, 3.0))
+    # hook ngan, gon (mac dinh <= 3s) de giu nguoi xem
+    hi[0] = min(hi[0], max(min_clip, hook_max))
     dur = [clamp(total_needed * w / sum(weight), l, h) for w, l, h in zip(weight, lo, hi)]
     for _ in range(6):                      # phan bo lai phan thieu/du cho clip con cho
         diff = total_needed - sum(dur)
@@ -144,6 +146,68 @@ def allocate(seq: list[tuple[Candidate, str]], target: float, min_clip: float, m
         s = clamp(s, c.scene.start, max(c.scene.start, c.scene.end - d))
         out.append(StoryClip(c, role, round(s, 3), round(min(s + d, c.scene.end), 3)))
     return out
+
+
+FLASH_TRANSITIONS = ("fadewhite", "fadeblack")
+
+
+def choose_transition(seed: str, i: int, e: dict) -> tuple[str, float]:
+    """Chuyen canh cho clip thu i (i=0 -> khong co). editing.transition_mix = {ten: trong so} -> chon
+    theo hash (co dinh: render lai ra y het). 'cut' = cat thang. fadewhite/fadeblack = chop flash ngan."""
+    if i == 0 or not e.get("auto_transition"):
+        return "cut", 0.0
+    dur = float(e.get("transition_duration", 0.35))
+    mix = {k: float(v) for k, v in (e.get("transition_mix") or {}).items() if float(v) > 0}
+    if mix:
+        r = int(text_hash(f"{seed}:{i}")[:8], 16) / 0xFFFFFFFF * sum(mix.values())
+        acc, name = 0.0, next(iter(mix))
+        for k, w in mix.items():
+            acc += w
+            if r <= acc:
+                name = k
+                break
+    else:
+        name = str(e.get("transition", "fade"))
+    if name == "cut":
+        return "cut", 0.0
+    if name in FLASH_TRANSITIONS:
+        dur = min(dur, float(e.get("flash_duration", 0.2)))
+    return name, round(dur, 3)
+
+
+def snap_to_beats(clips: list[StoryClip], grid: list[float], transitions: list[float],
+                  min_clip: float, max_clip: float, hook_max: float = 3.0) -> tuple[list[StoryClip], int]:
+    """Doi do dai tung clip de diem cat (giua chuyen canh) roi dung beat nhac.
+    grid: moc beat tren timeline video. transitions[i]: do dai chuyen canh VAO clip i (0 = cat thang).
+    Giu clip trong [min, max] va trong scene; khong co beat phu hop thi giu nguyen. Tra (clips, so diem khop)."""
+    if not grid or not clips:
+        return clips, 0
+    g = np.asarray(grid, dtype=float)
+    out, pos, hit = [], 0.0, 0
+    n = len(clips)
+    for i, sc in enumerate(clips):
+        sp = sc.speed or 1.0
+        sc_len = (sc.cand.scene.end - sc.cand.scene.start) / sp
+        hi = min(max_clip, sc_len, hook_max if i == 0 else 1e9)
+        lo = min(min_clip, sc_len, hi)
+        t_next = transitions[i + 1] if i + 1 < n else 0.0
+        half = t_next / 2
+        want = pos + sc.duration - half
+        cand = g[(g >= pos + lo - half - 1e-6) & (g <= pos + hi - half + 1e-6) & (g > pos + t_next + 0.05)]
+        d = sc.duration
+        if len(cand):
+            cut = float(cand[np.argmin(np.abs(cand - want))])
+            d = cut - pos + half
+            hit += 1
+        start = sc.start
+        end = start + d * sp
+        if end > sc.cand.scene.end:                     # khong du cho -> lui diem bat dau
+            start = max(sc.cand.scene.start, sc.cand.scene.end - d * sp)
+            end = min(sc.cand.scene.end, start + d * sp)
+        new = StoryClip(sc.cand, sc.role, round(start, 3), round(end, 3), sc.speed)
+        out.append(new)
+        pos += new.duration - t_next
+    return out, hit
 
 
 def ai_titles(client, seq: list[tuple[Candidate, str]], style: str, language: str) -> tuple[str, str] | None:
@@ -175,7 +239,7 @@ def build_story(chosen: list[Candidate], cfg, client=None) -> Story:
     trans = float(e["transition_duration"]) if e.get("auto_transition") else 0.0
     style, seq = order_clips(chosen)
     clips = allocate(seq, float(cfg["video"]["target_duration"]), float(e["min_clip_duration"]),
-                     float(e["max_clip_duration"]), trans)
+                     float(e["max_clip_duration"]), trans, float(e.get("hook_max_seconds") or 3.0))
     title, overlay, source = "", "", "rules"
     got = ai_titles(client, seq, style, e.get("overlay_language", "vi")) if client else None
     if got:

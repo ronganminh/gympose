@@ -4,6 +4,7 @@
 #  Ghi de nhanh 1 gia tri bang bien moi truong:  VF__video__target_duration=40
 # =====================================================================
 
+style_profile: null       # duong dan style.json (cell hoc phong cach tu video mau tu dien)
 input_folder: /content/drive/MyDrive/VideoFactory/input      # video nguon
 output_folder: /content/drive/MyDrive/VideoFactory/output    # video thanh pham
 music_folder: /content/drive/MyDrive/VideoFactory/music      # nhac nen cua ban (tuy chon, co the trong)
@@ -55,6 +56,12 @@ editing:
   auto_transition: true
   transition: fade        # fade | dissolve | slideleft | smoothleft ... (ten xfade cua FFmpeg)
   transition_duration: 0.35
+  transition_mix: null    # vd {cut: 0.6, fadewhite: 0.3, fade: 0.1}: tron nhieu kieu (cut = cat thang, fadewhite = chop flash)
+  flash_duration: 0.2     # do dai toi da cua fadewhite / fadeblack
+  hook_max_seconds: 3.0   # clip mo dau (hook) dai toi da
+  beat_sync: true         # co nhac trong music/ -> diem cat roi dung beat
+  beats_per_cut: 1        # cat moi 1 / 2 / 4 beat
+  beat_min_confidence: 0.1  # nhac khong ro nhip (do tin cay thap) -> khong ep theo beat
   zoom: true              # zoom nhe (Ken Burns) cho clip tinh
   zoom_amount: 0.06
   color_normalize: true

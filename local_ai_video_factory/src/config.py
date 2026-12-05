@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import copy
+import json
 import os
 from pathlib import Path
 from typing import Any
@@ -78,8 +79,18 @@ def load_config(path: str | Path | None = None, overrides: dict | None = None,
     if path and Path(path).resolve() != DEFAULT_SETTINGS.resolve():
         user = yaml.safe_load(Path(path).read_text(encoding="utf-8")) or {}
         base = _deep_merge(base, user)
-    if overrides:
-        base = _deep_merge(base, overrides)
+    merged = _deep_merge(base, overrides) if overrides else base
+    # phong cach hoc tu video mau (style.json do scripts/learn_style.py tao): uu tien
+    # settings.yaml < style profile < overrides (notebook) < bien moi truong
+    sp = merged.get("style_profile")
+    if sp and Path(str(sp)).is_file():
+        try:
+            style = json.loads(Path(str(sp)).read_text(encoding="utf-8"))
+            style = {k: v for k, v in style.items() if not str(k).startswith("_")}
+            merged = _deep_merge(_deep_merge(base, style), overrides or {})
+        except (OSError, ValueError) as e:
+            raise ValueError(f"style_profile hong ({sp}): {e}") from e
+    base = merged
     cfg = Cfg(base)
     for k, v in os.environ.items():
         if k.startswith(env_prefix):

@@ -6,7 +6,7 @@ Chỉ ghi những gì **đã thực sự chạy**.
 
 | Môi trường | Kết quả |
 |---|---|
-| Windows 11, Python local, FFmpeg local | **42 passed** (2026-12-05, thêm 3 test gom theo tài khoản TK) |
+| Windows 11, Python local, FFmpeg 8.0.1 | **53 passed** (2026-12-05: + 3 test gom theo tài khoản TK, + 11 test beat / chuyển cảnh / học phong cách) |
 | Google Colab T4, Python 3.13, FFmpeg 6.1.1 (commit d5b8def) | Lần 1: 37 passed, 2 failed → sửa → **39 passed** (108s) |
 
 Lỗi ở lần 1 trên Colab: `faster-whisper` gọi `av.open(metadata_errors=...)`, nhưng bản PyAV cài trên Colab không hỗ trợ tham số này.
@@ -81,7 +81,21 @@ Thời gian ở lần 3 (T4, 2 vCPU): phân tích ~3 phút, Whisper CPU ~2 phút
 
 Kịch bản trùng, hỏng, kill giữa lúc render rồi resume trên Colab: đã viết test nhưng **chưa chạy xong** vì runtime Colab bị reset (máy mới, mất file). Các kịch bản này đã được test bằng pytest (mục 1).
 
-## 3. Chưa kiểm chứng
+## 3. Beat sync, chuyển cảnh, học phong cách (2026-12-05, chỉ chạy trên Windows)
+
+| Kiểm tra | Kết quả |
+|---|---|
+| Tìm beat trên click track 120 BPM | BPM sai < 3, khoảng cách beat lệch trung vị < 30ms. Tiếng sine không nhịp → không ép beat |
+| Học phong cách từ 2 video mẫu tổng hợp (cắt mỗi 2 beat, có chớp trắng) | Nhận đúng: shot ~1s, có flash, 120 BPM, 100% cắt đúng beat (ngẫu nhiên ~32%) → `beat_sync`, `beats_per_cut = 2`, `transition_mix` cut + fadewhite |
+| Pipeline đầy đủ: nhạc click + trộn cut/flash + beat sync | Render xong, QC đạt, mọi điểm cắt cách mốc 2 beat < 60ms |
+| `fadewhite` trên video thật render | Có khung trắng tại điểm cắt (độ sáng 186–255 so với nền 74) |
+| RAM FFmpeg render 1080×1920 | 15 clip: 2.38 GB, 24 clip: 3.35 GB |
+
+**Lỗi thật phát hiện được:** mọi clip không có tiếng (clip cắt từ gympose dùng `-an`) + có nhạc → FFmpeg báo `output unconnected`, không render được. Test cũ không bắt được vì luôn có ít nhất 1 clip có tiếng. Đã sửa (`anullsink`) và thêm test.
+
+Chưa chạy trên Colab và chưa thử với video viral thật.
+
+## 4. Chưa kiểm chứng
 
 - Phụ đề trên video có nhiều lời nói thật bằng tiếng Việt. Mới test giọng TTS tiếng Anh, và video thật có ít lời.
 - Whisper trên GPU Colab (hiện chạy CPU do thiếu cuBLAS 12).

@@ -272,6 +272,29 @@ class Pipeline:
                                      meta.get("crop") or None))
         return out
 
+    def _beat_sync(self, story, music_path: str, rid: str):
+        """Cat clip dung beat nhac. Tra (story, music_offset, info). Nhac khong ro beat -> giu nguyen."""
+        from .beat_detector import beat_grid, detect_beats
+        from .story_generator import choose_transition, snap_to_beats
+        e, vcfg = self.cfg["editing"], self.cfg["video"]
+        info = detect_beats(music_path, Path(self.cfg["state_folder"]) / "beats")
+        min_conf = float(e.get("beat_min_confidence", 0.1))
+        if not info["beats"] or info["confidence"] < min_conf:
+            LOG.info("  beat sync: bo qua (bpm=%.0f, tin cay %.2f < %.2f)", info["bpm"], info["confidence"], min_conf)
+            return story, 0.0, {"applied": False, "bpm": info["bpm"], "confidence": info["confidence"]}
+        period = 60.0 / info["bpm"]
+        offset = info["beats"][0] if info["beats"][0] < 2 * period else 0.0   # video bat dau dung 1 beat
+        total = sum(c.duration for c in story.clips) + 10
+        grid = beat_grid(info, total, offset, int(e.get("beats_per_cut", 1)))
+        trans = [choose_transition(rid, i, e)[1] for i in range(len(story.clips))]
+        clips, hit = snap_to_beats(story.clips, grid, trans, float(e["min_clip_duration"]),
+                                   float(e["max_clip_duration"]), float(e.get("hook_max_seconds") or 3.0))
+        story.clips = clips
+        LOG.info("  beat sync: %.1f BPM, %d/%d diem cat dung beat", info["bpm"], hit, len(clips))
+        return story, offset, {"applied": True, "bpm": info["bpm"], "confidence": info["confidence"],
+                               "beats_per_cut": int(e.get("beats_per_cut", 1)), "snapped": hit,
+                               "clips": len(clips), "music_offset": round(offset, 3)}
+
     def plan_render(self, rid: str) -> dict:
         r = self.jobs.get_render(rid)
         self.jobs.update_render(rid, status="planning")
@@ -285,8 +308,11 @@ class Pipeline:
         client = self.client if self._analyzer().ai_ok else None
         story = build_story(chosen, self.cfg, client)
         music = edit_planner.choose_music(self.drive.list_music(), rid) if e.get("auto_music") else (None, 0.0)
+        music_offset, beat_info = 0.0, None
+        if music[0] and e.get("beat_sync"):
+            story, music_offset, beat_info = self._beat_sync(story, music[0], rid)
         logo = self.cfg.get("logo_path")
-        plan = edit_planner.build_plan(story, rid, self.cfg, music, logo)
+        plan = edit_planner.build_plan(story, rid, self.cfg, music, logo, music_offset, beat_info)
         durs = edit_planner.source_durations_from([c["source"] for c in plan["clips"]])
         plan, fixes = edit_planner.finalize_plan(plan, durs)
         if plan["estimated_duration"] < float(vcfg["min_duration"]):

@@ -22,11 +22,17 @@ def audio_filter(plan: dict, total: float, orig_label: str, music_label: str | N
     fade_out = min(float(au.get("fade_out", 2.0)), total / 3)
     use_orig = bool(au.get("use_original"))
     orig_vol = float(au.get("original_volume", 1.0)) if use_orig else 0.0
-    parts = [f"{orig_label}aformat=sample_rates=48000:channel_layouts=stereo,volume={orig_vol:.3f}[orig]"]
+    if music_label and not use_orig:
+        # moi clip deu khong co tieng (vd clip cat tu gympose) -> chi dung nhac; track goc phai duoc "tieu thu"
+        # (anullsink) neu khong FFmpeg bao loi "output unconnected"
+        parts = [f"{orig_label}anullsink"]
+    else:
+        parts = [f"{orig_label}aformat=sample_rates=48000:channel_layouts=stereo,volume={orig_vol:.3f}[orig]"]
     if music_label:
         mv = float(au.get("volume", 0.25))
+        off = max(0.0, float(au.get("offset") or 0.0))
         parts.append(
-            f"{music_label}aformat=sample_rates=48000:channel_layouts=stereo,atrim=0:{total:.3f},"
+            f"{music_label}aformat=sample_rates=48000:channel_layouts=stereo,atrim={off:.3f}:{off + total:.3f},"
             f"asetpts=N/SR/TB,volume={mv:.3f},afade=t=in:st=0:d={fade_in:.2f},"
             f"afade=t=out:st={max(0.0, total - fade_out):.2f}:d={fade_out:.2f}[mus]")
         if use_orig:
