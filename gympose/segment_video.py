@@ -38,7 +38,8 @@ warnings.filterwarnings("ignore")           # bo warning sklearn/ultralytics cho
 os.environ.setdefault("YOLO_VERBOSE", "False")
 
 
-def cut_segment(src: Path, start: float, end: float, dst: Path, audio: bool = True):
+def cut_segment(src: Path, start: float, end: float, dst: Path, audio: bool = True,
+                preset: str = "veryfast"):
     """Cat [start,end] (giay) tu src -> dst, re-encode de cat chinh xac bien.
 
     audio=True: giu tieng (de dang video). Re-encode AAC chu KHONG '-c:a copy',
@@ -48,7 +49,7 @@ def cut_segment(src: Path, start: float, end: float, dst: Path, audio: bool = Tr
     cmd = [
         "ffmpeg", "-y", "-v", "error",
         "-ss", f"{start:.3f}", "-i", str(src), "-t", f"{dur:.3f}",
-        "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
+        "-c:v", "libx264", "-preset", preset, "-crf", "23",
     ]
     cmd += ["-c:a", "aac", "-b:a", "128k"] if audio else ["-an"]
     cmd.append(str(dst))
@@ -105,8 +106,15 @@ def process_one(src, pipeline, feat_cols, args):
         # ten file de nhom clip cung nguon. Thieu no thi moi clip thanh 1 group rieng ->
         # clip cung video roi vao cac fold khac nhau -> ro ri du lieu, diem CV bi thoi len.
         stem = src.stem[:60]                     # chan ten qua dai (gioi han duong dan)
+        want = set(args.labels.split(",")) if getattr(args, "labels", None) else None
         if not args.no_cut:
+            n_cut = sum(1 for s in segments if want is None or s["label"] in want)
+            if not quiet or want:
+                print(f"   cat {n_cut}/{len(segments)} doan"
+                      + (f" (chi {','.join(sorted(want))})" if want else ""), flush=True)
             for i, s in enumerate(segments):
+                if want is not None and s["label"] not in want:
+                    continue                     # timeline van du nhan; chi bo cat clip khong dung
                 # det<x> = detect_rate: clip co det thap la clip MU (may khong thay
                 # nguoi) -> loc bo truoc khi dua vao data train.
                 name = (f"{stem}__{i:03d}_{s['start_sec']:.0f}-{s['end_sec']:.0f}s"
@@ -114,7 +122,8 @@ def process_one(src, pipeline, feat_cols, args):
                 dst = out_root / s["label"] / name
                 try:
                     cut_segment(local, s["start_sec"], s["end_sec"], dst,
-                                audio=not getattr(args, "no_audio", False))
+                                audio=not getattr(args, "no_audio", False),
+                                preset=getattr(args, "cut_preset", "veryfast"))
                 except subprocess.CalledProcessError as e:
                     print(f"   loi cat doan {i} ({s['label']}): {e}", flush=True)
     finally:
@@ -281,6 +290,10 @@ def main():
     ap.add_argument("--max-frames", type=int, default=None,
                     help="gioi han so frame xu ly (de thu nhanh)")
     ap.add_argument("--no-cut", action="store_true", help="[cut] chi xuat timeline, khong cat video")
+    ap.add_argument("--labels", default=None,
+                    help="[cut] chi cat clip cac nhan nay, vd TAP,POSE (timeline van ghi du). Mac dinh: tat ca")
+    ap.add_argument("--cut-preset", default="veryfast",
+                    help="[cut] preset libx264 khi cat (ultrafast/superfast nhanh hon, file to hon)")
     ap.add_argument("--no-audio", action="store_true",
                     help="[cut] cat KHONG tieng (mac dinh CO tieng de dang video duoc)")
     args = ap.parse_args()
