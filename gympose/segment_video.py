@@ -93,6 +93,8 @@ def process_one(src, pipeline, feat_cols, args):
         for lab in C.OUTPUT_LABELS:
             (out_root / lab).mkdir(parents=True, exist_ok=True)
 
+        marker = out_root / ".cutting"           # con file nay = cat dang do -> resume se lam lai video
+        marker.write_text("1")
         pd.DataFrame(segments).to_csv(out_root / "timeline.csv", index=False)
         (out_root / "timeline.json").write_text(
             json.dumps(segments, indent=2, ensure_ascii=False), encoding="utf-8")
@@ -126,6 +128,7 @@ def process_one(src, pipeline, feat_cols, args):
                                 preset=getattr(args, "cut_preset", "veryfast"))
                 except subprocess.CalledProcessError as e:
                     print(f"   loi cat doan {i} ({s['label']}): {e}", flush=True)
+        marker.unlink(missing_ok=True)
     finally:
         if is_temp:
             try:
@@ -263,7 +266,8 @@ def _is_done(src, args):
     out_base = Path(args.out) if getattr(args, "out", None) else C.OUTPUTS_DIR
     if getattr(args, "mode", "cut") == "annotate":
         return (out_base / f"{Path(src).stem}_annotated.mp4").exists()
-    return (out_base / f"segments_{Path(src).stem}" / "timeline.csv").exists()
+    root = out_base / f"segments_{Path(src).stem}"
+    return (root / "timeline.csv").exists() and not (root / ".cutting").exists()
 
 
 def main():
