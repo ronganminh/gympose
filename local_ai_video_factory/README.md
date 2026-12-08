@@ -71,6 +71,26 @@ python scripts/run_pipeline.py --no-ai            # không dùng Ollama (chấm 
 VF__video__target_duration=45 python scripts/run_pipeline.py   # ghi đè config bằng biến môi trường
 ```
 
+### Chạy trên GitHub Actions (không cần Colab, không đăng nhập Drive)
+
+Workflow `.github/workflows/video-factory.yml` ở gốc repo. Mỗi link Drive chạy thành **1 job**, các job chạy **song song** (tối đa 20). Video thành phẩm lưu ở **Artifacts** của lần chạy.
+
+1. Trên Drive, chuột phải thư mục hoặc file → *Chia sẻ* → *Bất kỳ ai có đường liên kết* → *Người xem*. Copy link.
+2. Trên GitHub: tab **Actions** → **video-factory** → **Run workflow**, rồi điền:
+   - `links`: một hoặc nhiều link, cách nhau bằng dấu cách, dấu phẩy hoặc xuống dòng. Mỗi link là một job.
+   - `music_link`: link nhạc nền (file hoặc thư mục), dùng chung cho mọi job. Để trống thì video không có nhạc.
+   - `extract`: tick nếu link là video tập dài, để gympose cắt clip TAP/POSE trước. Bỏ tick nếu link đã là clip ngắn.
+   - `fx`: bật punch zoom và sound effect.
+3. Chạy xong, mở lần chạy đó, kéo xuống mục **Artifacts** và tải `video-01`, `video-02`... Mỗi artifact là kết quả của một link.
+
+Giới hạn:
+- Máy GitHub không có GPU nên gympose cắt clip chậm hơn Colab. Mỗi job chạy tối đa khoảng 6 giờ. Link chứa nhiều video thì nên chia thành nhiều link để chạy song song.
+- Một thư mục Drive tải được tối đa 50 file (giới hạn của gdown).
+- Mặc định chấm cảnh bằng chỉ số hình ảnh (`ai = none`). Chọn `ollama` thì AI xem hình trên CPU, rất chậm.
+- Repo public nên log và artifact ai có tài khoản GitHub cũng xem và tải được. Artifact tự xoá sau `retention_days` ngày (mặc định 7).
+
+Chạy thử job trên máy: `python local_ai_video_factory/scripts/gha_job.py --link <thư mục hoặc link> --out out [--no-extract] [--fx]` (chạy từ gốc repo).
+
 ## 3. Model
 
 - Mặc định dùng `qwen3-vl:4b-instruct` (`model.name`): Qwen3-VL 4B bản *instruct*. Tag `qwen3-vl:4b` mặc định là bản *thinking*: Ollama vẫn cho nó "suy nghĩ" khoảng 1000 token mỗi ảnh dù đã tắt, nên chậm hơn 6–7 lần (đo trên T4: 60s so với 8s mỗi scene). Có thể đổi sang model vision khác có trên Ollama.
