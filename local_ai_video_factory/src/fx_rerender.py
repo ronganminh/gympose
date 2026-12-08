@@ -62,6 +62,8 @@ def rerender(plan_file: Path, cfg, out_dir: Path, work_root: Path, suffix: str =
         except Exception as e:  # noqa: BLE001
             LOG.warning("  phu de loi (bo qua): %s", e)
     s, e = cfg["subtitle"], cfg["editing"]
+    if not e.get("text_overlay"):
+        plan["overlay_text"] = ""                # tat chu tieu de theo config hien tai
     ass = write_ass(work / "subs.ass", W, H, cues, plan.get("overlay_text", ""),
                     float(e.get("overlay_seconds", 2.5)), s["font"], int(s["font_size"]))
     local = work / out.name

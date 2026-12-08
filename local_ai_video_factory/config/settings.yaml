@@ -73,7 +73,7 @@ editing:
   color_normalize: true
   auto_subtitle: true     # faster-whisper khi clip co loi noi
   auto_music: true
-  text_overlay: true      # tieu de ngan o hook, lay tu mo ta that cua AI
+  text_overlay: false     # chu tieu de do AI dat o 2.5s dau video (true = bat)
   overlay_seconds: 2.5
   overlay_language: vi    # ngon ngu tieu de / text overlay do AI viet (vi | en | ...)
   grouping: auto          # auto | combined | per_video

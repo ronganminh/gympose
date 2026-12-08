@@ -101,6 +101,7 @@ def test_user_sfx_folder(tmp_path):
 def test_settings_default_off():
     cfg = load_config()
     assert cfg["editing"]["punch_zoom"] is False and cfg["sfx"]["enabled"] is False
+    assert cfg["editing"]["text_overlay"] is False           # mac dinh khong chen chu tieu de vao video
 
 
 def test_render_punch_zoom_and_sfx(tmp_path):
@@ -166,6 +167,7 @@ def test_pipeline_with_fx(media, cfg_factory, fake_ollama, tmp_path):
     assert sum(len(c["punch"]) for c in plan["clips"]) > len(plan["clips"])   # diem cat + beat ben trong
     kinds = {e["kind"] for e in plan["sfx"]["events"]}
     assert "hit" in kinds and plan["render"]["options"] == "full"
+    assert plan["title"] and plan["overlay_text"] == ""      # AI co dat tieu de nhung khong chen len hinh
     assert r["qc"]["ok"], r["qc"]
     p.close()
 
