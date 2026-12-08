@@ -37,7 +37,7 @@ Notebook tự tạo các thư mục này ở cell 2.
 
 1. Mở `notebooks/video_factory_colab.ipynb` trên Colab.
 2. Chọn **Runtime → Change runtime type → T4 GPU**.
-   Cách mở nhanh: https://colab.research.google.com/github/Juliolayme/gympose/blob/main/local_ai_video_factory/notebooks/video_factory_colab.ipynb (lần đầu cho Colab quyền đọc repo private), rồi bấm *Sao chép vào Drive*.
+   Cách mở nhanh: https://colab.research.google.com/github/ronganminh/gympose/blob/main/local_ai_video_factory/notebooks/video_factory_colab.ipynb (lần đầu cho Colab quyền đọc repo private), rồi bấm *Sao chép vào Drive*.
 3. Thêm Colab Secret `github_token` (biểu tượng chìa khoá bên trái): token GitHub có quyền `repo` vì repo đang private. Nhớ bật *Notebook access*.
 4. Chọn **Runtime → Run all**.
 
