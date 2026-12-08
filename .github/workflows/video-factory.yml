@@ -95,11 +95,15 @@ jobs:
             local_ai_video_factory/requirements.txt
             requirements.txt
 
-      - name: FFmpeg + font
+      - name: FFmpeg (ban build san, nhanh hon apt) + font
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ffmpeg fonts-dejavu-core libgl1 libglib2.0-0 >/dev/null
+          curl -fsSL --retry 3 -o /tmp/ff.tar.xz             https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-linux64-gpl.tar.xz
+          mkdir -p /tmp/ff && tar -xf /tmp/ff.tar.xz -C /tmp/ff --strip-components=1
+          sudo install -m755 /tmp/ff/bin/ffmpeg /tmp/ff/bin/ffprobe /usr/local/bin/
           ffmpeg -version | head -1
+          if ! fc-list | grep -qi dejavu; then
+            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends fonts-dejavu-core >/dev/null
+          fi
 
       - name: Thu vien Python
         run: |
@@ -108,6 +112,9 @@ jobs:
           if [ "${{ inputs.extract }}" = "true" ]; then
             pip install -q "ultralytics>=8.4" "scikit-learn>=1.3" "pandas>=2.0" "joblib>=1.3"
           fi
+          python -c "import cv2" 2>/dev/null || {
+            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libgl1 libglib2.0-0 >/dev/null; }
+          python -c "import cv2; print('opencv', cv2.__version__)"
 
       - name: Tai + cat + edit
         env:
