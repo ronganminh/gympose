@@ -200,7 +200,7 @@ def cfg_factory(tmp_path):
             "video": {"resolution": "360x640", "target_duration": 12, "min_duration": 6, "max_duration": 30,
                       "preset": "fast"},
             "editing": {"min_clip_duration": 1.5, "max_clip_duration": 3.0, "max_scenes": 8,
-                        "auto_subtitle": False},
+                        "auto_subtitle": False, "videos_per_group": 1},
             "scanner": {"stable_seconds": 0},
             "model": {"timeout": 20, "max_retries": 2},
             "subtitle": {"font_size": 28},

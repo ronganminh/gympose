@@ -35,6 +35,15 @@ _TK_RE = re.compile(r"^\s*TK" + _SEP + r"(?P<acc>.+?)" + _SEP +
                     r"(?P<y>\d{4})[\s_.\-](?P<m>\d{1,2})[\s_.\-](?P<d>\d{1,2})(?!\d)", re.I)
 
 
+_VARIANT_RE = re.compile(r"^(?P<base>r_[0-9a-f]+)_v(?P<k>\d+)$")
+
+
+def render_variant(rid: str) -> tuple[str, int]:
+    """'r_abc' -> ('r_abc', 1); 'r_abc_v3' -> ('r_abc', 3). Cac ban cua cung 1 nhom clip."""
+    m = _VARIANT_RE.match(rid)
+    return (m["base"], int(m["k"])) if m else (rid, 1)
+
+
 def source_key(name: str, mode: str = "account") -> str | None:
     """Khoa gom nhom theo video goc. None = khong xac dinh (gom theo thu tu nhu cu).
     Ten clip tu buoc trich xuat: '<ten goc>__<NHAN>__<clip>.mp4'. Ten goc kieu
@@ -248,13 +257,26 @@ class Pipeline:
             keep.append(g)
         groups = keep
         rids = []
+        n_var = max(1, int(e.get("videos_per_group", 1) or 1))
         for g in groups:
             ids = sorted(v["id"] for v in g)
-            rid = "r_" + text_hash(ids)
-            self.jobs.create_render(rid, ids, self._analyzer().model_key)
-            rids.append(rid)
-            LOG.info("Nhom %s: %d video (%s)", rid, len(g), ", ".join(v["name"] for v in g)[:150])
+            base = "r_" + text_hash(ids)
+            for k in range(1, n_var + 1):          # ban 2, 3...: uu tien clip chua dung o ban truoc
+                rid = base if k == 1 else f"{base}_v{k}"
+                self.jobs.create_render(rid, ids, self._analyzer().model_key)
+                rids.append(rid)
+            LOG.info("Nhom %s: %d video (%s) -> %d ban", base, len(g), ", ".join(v["name"] for v in g)[:150],
+                     n_var)
         return rids
+
+    def _sibling_clips(self, rid: str) -> list[list[str]]:
+        """Danh sach clip (key) cua tung ban truoc trong cung nhom (ban 1, 2, ... k-1)."""
+        base, k = render_variant(rid)
+        out = []
+        for j in range(1, k):
+            sib = self.jobs.get_render(base if j == 1 else f"{base}_v{j}")
+            out.append([c["key"] for c in ((sib or {}).get("plan") or {}).get("selection", {}).get("chosen", [])])
+        return out
 
     # ================================================================ 4. plan
     def _candidates(self, video_ids: list[str]) -> list[Candidate]:
@@ -301,6 +323,28 @@ class Pipeline:
         self.jobs.update_render(rid, status="planning")
         e, vcfg = self.cfg["editing"], self.cfg["video"]
         cands = self._candidates(r["video_ids"])
+        sibs = [x for x in self._sibling_clips(rid) if x]
+        if sibs:
+            mx = float(e["max_clip_duration"])
+            secs = lambda cs: sum(min(mx, c.scene.duration) for c in cs)     # noqa: E731
+            used = {k_ for x in sibs for k_ in x}
+            fresh = [c for c in cands if c.key not in used]
+            if secs(fresh) >= float(vcfg["min_duration"]):
+                LOG.info("  %s: bo %d clip da dung o ban truoc, con %d clip moi", rid, len(cands) - len(fresh),
+                         len(fresh))
+                cands = fresh
+            else:
+                # het clip moi: clip moi + 1 phan clip cua MOI ban truoc (chon ngau nhien co dinh theo ban)
+                # -> ban nay khong trung han ban nao truoc do
+                take: set[str] = set()
+                for x in sibs:
+                    n = -(-len(x) // len(sibs))
+                    take |= set(sorted(x, key=lambda k_: text_hash(rid, k_))[:n])
+                mixed = [c for c in cands if c.key not in used or c.key in take]
+                if secs(mixed) >= float(vcfg["min_duration"]):
+                    cands = mixed
+                LOG.info("  %s: chi con %.1fs clip moi -> tron voi %d clip cua cac ban truoc", rid, secs(fresh),
+                         len(take))
         trans = float(e["transition_duration"]) if e.get("auto_transition") else 0.0
         chosen, rejected = select(cands, float(vcfg["target_duration"]), float(e["min_clip_duration"]),
                                   float(e["max_clip_duration"]), int(e["max_scenes"]), trans)
@@ -366,7 +410,7 @@ class Pipeline:
             s = self.cfg["subtitle"]
             ass = write_ass(work / "subs.ass", W, H, cues, plan.get("overlay_text", ""),
                             float(self.cfg["editing"].get("overlay_seconds", 2.5)), s["font"], int(s["font_size"]))
-            out_name = f"{dt.date.today():%Y%m%d}_{safe_name(plan.get('title') or 'video', 40)}_{rid[2:8]}.mp4"
+            out_name = f"{dt.date.today():%Y%m%d}_{safe_name(plan.get('title') or 'video', 40)}_{rid[2:8]}{'' if render_variant(rid)[1] == 1 else f'_v{render_variant(rid)[1]}'}.mp4"
             local_out = work / out_name
             if not self.cfg["automation"].get("auto_render", True):
                 self.jobs.update_render(rid, plan=plan, status="planning", error="auto_render=false")
@@ -439,6 +483,7 @@ class Pipeline:
             self.analyze_video(v)
         rids = self.group(flush=flush)
         todo = [r["id"] for r in self.jobs.renders("pending", "planning", "rendering", "quality_check")]
+        todo.sort(key=lambda x: render_variant(x)[1])  # ban 1 cua moi nhom lap plan truoc -> ban 2, 3 tranh clip
         # lap plan cho TAT CA render truoc (can AI de dat tieu de), roi moi go model vision khoi RAM/VRAM:
         # tren Colab, Ollama runner + FFmpeg + whisper chung 1 memory cgroup -> render nhieu clip bi OOM-kill
         for rid in todo:

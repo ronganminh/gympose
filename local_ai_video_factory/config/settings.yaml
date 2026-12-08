@@ -71,7 +71,7 @@ editing:
   punch_every_beats: 2    # giat them moi N beat ben trong clip (0 = chi giat o diem cat)
   punch_on_cut: true      # giat ngay khi vao clip moi
   color_normalize: true
-  auto_subtitle: true     # faster-whisper khi clip co loi noi
+  auto_subtitle: false    # true = chen phu de (faster-whisper) khi clip co loi noi
   auto_music: true
   text_overlay: false     # chu tieu de do AI dat o 2.5s dau video (true = bat)
   overlay_seconds: 2.5
@@ -84,7 +84,8 @@ editing:
   #   file         : cung 1 file goc (bo hau to _partNN)
   #   none         : khong gom theo nguon (gom theo thu tu nhu 'grouping')
   # Clip khong co ten dang nay (vd tu bo vao input/) van gom theo 'grouping'.
-  group_by_source: account
+  group_by_source: file
+  videos_per_group: 3     # moi nhom (vd moi file goc) ra N video; ban 2..N uu tien clip chua dung
 
 subtitle:
   model: small            # tiny | base | small | medium (faster-whisper)

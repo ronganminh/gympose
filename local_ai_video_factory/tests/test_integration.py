@@ -198,3 +198,25 @@ def test_new_video_detected_on_next_run(media, cfg_factory, tmp_path):
     res = p.run_once()
     assert res["scan"]["new"] == 1 and len(p.jobs.renders("completed")) == 2
     p.close()
+
+
+def test_three_videos_per_source_file(cfg_factory, tmp_path):
+    """Moi file goc (clip '<goc>__...') -> 3 video; ban 2, 3 dung clip chua dung o ban truoc khi du."""
+    cfg = cfg_factory(model={"host": "http://127.0.0.1:9", "timeout": 2},
+                      editing={"videos_per_group": 3, "group_by_source": "file", "min_clip_duration": 1.5,
+                               "max_clip_duration": 2.5, "max_scenes": 3},
+                      video={"target_duration": 6, "min_duration": 4})
+    inp = Path(cfg["input_folder"])
+    stem = "TK_tester_2026.01.01_10-00-00"
+    for i in range(3):                                 # 3 clip x 3 canh = 9 canh khac nhau cua 1 file goc
+        make_video(inp / f"{stem}__00{i}_TAP.mp4", "640x360", 2.5, 3, audio=False, variant=i)
+    p = Pipeline(cfg, {}, stable_recheck=0)
+    p.run()
+    rs = p.jobs.renders()
+    assert len(rs) == 3 and all(r["status"] == "completed" for r in rs), [r.get("error") for r in rs]
+    outs = {Path(r["output_path"]).name for r in rs}
+    assert len(outs) == 3                                # 3 file khac ten, khong ghi de nhau
+    keys = [{c["key"] for c in r["plan"]["selection"]["chosen"]} for r in sorted(rs, key=lambda r: r["id"])]
+    assert keys[0].isdisjoint(keys[1]) and keys[0].isdisjoint(keys[2]) and keys[1].isdisjoint(keys[2])
+    assert all(not r["plan"]["subtitles"]["enabled"] and r["plan"]["overlay_text"] == "" for r in rs)
+    p.close()

@@ -80,6 +80,7 @@ Workflow `.github/workflows/video-factory.yml` ở gốc repo. Mỗi link Drive 
    - `links`: một hoặc nhiều link, cách nhau bằng dấu cách, dấu phẩy hoặc xuống dòng. Mỗi link là một job.
    - `music_link`: link nhạc nền (file hoặc thư mục), dùng chung cho mọi job. Để trống thì video không có nhạc.
    - `extract`: tick nếu link là video tập dài, để gympose cắt clip TAP/POSE trước. Bỏ tick nếu link đã là clip ngắn.
+   - `videos`: số video ra từ **mỗi file video gốc** (mặc định 3). Các video dùng clip khác nhau; khi hết clip mới thì video sau trộn một phần clip của các video trước.
    - `fx`: bật punch zoom và sound effect.
 3. Chạy xong, mở lần chạy đó, kéo xuống mục **Artifacts** và tải `video-01`, `video-02`... Mỗi artifact là kết quả của một link.
 

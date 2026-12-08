@@ -113,6 +113,7 @@ def main(argv: list[str] | None = None) -> int:
                     help="none = cham diem bang chi so hinh anh (nhanh); ollama = AI xem hinh tren CPU (rat cham)")
     ap.add_argument("--fx", action="store_true", help="bat punch zoom + sound effect")
     ap.add_argument("--target-duration", type=float, default=0, help="giay; 0 = theo settings.yaml")
+    ap.add_argument("--videos", type=int, default=3, help="so video ra tu MOI file goc (clip khac nhau)")
     ap.add_argument("--keep-clips", action="store_true", help="chep ca clip da cat vao ket qua")
     args = ap.parse_args(argv)
 
@@ -159,7 +160,8 @@ def main(argv: list[str] | None = None) -> int:
         "state_folder": str(work / "state"), "temp_folder": str(work / "temp"),
         "scanner": {"stable_seconds": 0},
         "automation": {"watch": False},
-        "editing": {"text_overlay": False},
+        "editing": {"text_overlay": False, "auto_subtitle": False, "group_by_source": "file",
+                    "videos_per_group": max(1, args.videos)},
     }
     if args.fx:
         over["editing"].update({"punch_zoom": True})

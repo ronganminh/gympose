@@ -102,6 +102,8 @@ def test_settings_default_off():
     cfg = load_config()
     assert cfg["editing"]["punch_zoom"] is False and cfg["sfx"]["enabled"] is False
     assert cfg["editing"]["text_overlay"] is False           # mac dinh khong chen chu tieu de vao video
+    assert cfg["editing"]["auto_subtitle"] is False          # khong chen phu de
+    assert cfg["editing"]["videos_per_group"] == 3 and cfg["editing"]["group_by_source"] == "file"
 
 
 def test_render_punch_zoom_and_sfx(tmp_path):
