@@ -21,6 +21,9 @@ on:
         description: "Cat clip TAP/POSE bang gympose truoc khi edit (video tap dai)"
         type: boolean
         default: true
+      videos:
+        description: "So video ra tu MOI file video goc (moi ban dung clip khac nhau)"
+        default: "3"
       fx:
         description: "Punch zoom + sound effect"
         type: boolean
@@ -126,9 +129,10 @@ jobs:
           DUR: ${{ inputs.target_duration }}
           AI: ${{ inputs.ai }}
           KEEP: ${{ inputs.keep_clips }}
+          NVID: ${{ inputs.videos }}
         run: |
           args=(--link "$LINK" --music-link "$MUSIC" --out "out/job-$JOB_INDEX" --work work
-                --ai "$AI" --target-duration "${DUR:-0}")
+                --ai "$AI" --target-duration "${DUR:-0}" --videos "${NVID:-3}")
           [ "$EXTRACT" = "true" ] || args+=(--no-extract)
           [ "$FX" = "true" ] && args+=(--fx)
           [ "$KEEP" = "true" ] && args+=(--keep-clips)
