@@ -15,6 +15,9 @@ import re
 import shutil
 import subprocess
 import sys
+import time
+import urllib.error
+import urllib.request
 import zipfile
 from pathlib import Path
 
@@ -46,6 +49,61 @@ def recent_runs(repo: str, limit: int) -> list[dict]:
                    "--json", "databaseId,status,conclusion,createdAt")
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+def _blob_url(repo: str, aid: str, token: str) -> str:
+    """Link tai that (blob storage, het han sau ~1 phut) cua artifact -> lay moi lan thu lai."""
+    req = urllib.request.Request(f"https://api.github.com/repos/{repo}/actions/artifacts/{aid}/zip",
+                                 headers={"Authorization": f"Bearer {token}", "Accept": "application/vnd.github+json",
+                                          "User-Agent": "tai-video"})
+    try:
+        urllib.request.build_opener(_NoRedirect).open(req, timeout=60)
+    except urllib.error.HTTPError as e:
+        if e.code in (301, 302, 303, 307, 308) and e.headers.get("Location"):
+            return e.headers["Location"]
+        raise RuntimeError(f"GitHub tra loi {e.code}: {e.reason}") from e
+    raise RuntimeError("GitHub khong tra link tai")
+
+
+def download_resume(repo: str, aid: str, size: int, part: Path, token: str, tries: int = 10) -> bool:
+    """Tai ve `part`, rot mang thi thu lai va TAI TIEP tu byte dang do (khong tai lai tu dau).
+    Het so lan thu: giu file .part -> lan chay sau tai tiep."""
+    for attempt in range(1, tries + 1):
+        have = part.stat().st_size if part.exists() else 0
+        if size and have >= size:
+            return True
+        try:
+            url = _blob_url(repo, aid, token)
+            req = urllib.request.Request(url, headers={"Range": f"bytes={have}-", "User-Agent": "tai-video"})
+            with urllib.request.urlopen(req, timeout=60) as r:
+                if have and r.status != 206:              # server khong ho tro tai tiep -> tai lai tu dau
+                    have = 0
+                with open(part, "ab" if have else "wb") as fh:
+                    t0, last = time.time(), 0.0
+                    while True:
+                        buf = r.read(1 << 20)
+                        if not buf:
+                            break
+                        fh.write(buf)
+                        have += len(buf)
+                        if time.time() - last > 1:
+                            last = time.time()
+                            pct = f"{100 * have / size:5.1f}%" if size else ""
+                            print(f"\r     {pct} {have / 1e6:7.1f}/{size / 1e6:.1f} MB", end="", flush=True)
+            print(f"\r     100.0% {have / 1e6:7.1f}/{size / 1e6:.1f} MB")
+            if not size or have >= size:
+                return True
+            raise OSError(f"ket noi dong som ({have}/{size} byte)")
+        except (urllib.error.URLError, OSError, TimeoutError, ConnectionError) as e:
+            wait = min(60, 5 * attempt)
+            print(f"\n     !! loi mang ({e}); da co {have / 1e6:.1f} MB -> thu lai {attempt}/{tries} sau {wait}s")
+            time.sleep(wait)
+    return False
+
+
 def unique(path: Path) -> Path:
     if not path.exists():
         return path
@@ -55,7 +113,7 @@ def unique(path: Path) -> Path:
     return path.with_name(f"{path.stem}_{i}{path.suffix}")
 
 
-def download_run(repo: str, rid: str, out: Path, state: dict, keep_plan: bool) -> int:
+def download_run(repo: str, rid: str, out: Path, state: dict, keep_plan: bool, token: str) -> int:
     arts = gh_json("api", f"repos/{repo}/actions/runs/{rid}/artifacts?per_page=100")["artifacts"]
     if not arts:
         print(f"Run {rid}: khong co artifact (chua xong / loi / chua co video)")
@@ -74,14 +132,15 @@ def download_run(repo: str, rid: str, out: Path, state: dict, keep_plan: bool) -
             print(f"  {a['name']}: rong -> bo qua")
             continue
         zp = out / f"_{rid}_{a['name']}.zip"
-        print(f"  {a['name']}: dang tai {size:.0f} MB ...", flush=True)
-        with open(zp, "wb") as fh:
-            r = subprocess.run(["gh", "api", f"repos/{repo}/actions/artifacts/{aid}/zip"], stdout=fh,
-                               stderr=subprocess.PIPE)
-        if r.returncode:
-            zp.unlink(missing_ok=True)
-            print(f"  !! tai loi: {r.stderr.decode(errors='replace').strip()[:200]}")
+        part = zp.with_name(zp.name + ".part")
+        if part.exists():
+            print(f"  {a['name']}: tai tiep tu {part.stat().st_size / 1e6:.0f}/{size:.0f} MB ...", flush=True)
+        else:
+            print(f"  {a['name']}: dang tai {size:.0f} MB ...", flush=True)
+        if not download_resume(repo, aid, int(a["size_in_bytes"]), part, token):
+            print("  !! chua tai xong -> giu file .part, chay lai script se tai tiep")
             continue
+        part.replace(zp)
         got = []
         try:
             with zipfile.ZipFile(zp) as z:
@@ -99,7 +158,7 @@ def download_run(repo: str, rid: str, out: Path, state: dict, keep_plan: bool) -
                         shutil.copyfileobj(src, fh, 1 << 20)
                     got.append(dst.name)
         except zipfile.BadZipFile:
-            print("  !! file zip hong -> tai lai lan sau")
+            print("  !! file zip hong -> xoa, lan sau tai lai tu dau")
             zp.unlink(missing_ok=True)
             continue
         zp.unlink(missing_ok=True)                         # xoa zip sau khi giai nen
@@ -121,6 +180,11 @@ def main(argv: list[str] | None = None) -> int:
 
     if not shutil.which("gh"):
         print("Chua cai GitHub CLI. Cai:  winget install GitHub.cli   roi chay:  gh auth login")
+        return 2
+    tok = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True)
+    token = tok.stdout.strip()
+    if tok.returncode or not token:
+        print("GitHub CLI chua dang nhap. Chay:  gh auth login")
         return 2
     out = Path(args.out).expanduser()
     out.mkdir(parents=True, exist_ok=True)
@@ -145,7 +209,7 @@ def main(argv: list[str] | None = None) -> int:
     for rid in ids:
         print(f"Run {rid}:")
         try:
-            total += download_run(args.repo, rid, out, state, args.plan)
+            total += download_run(args.repo, rid, out, state, args.plan, token)
         except RuntimeError as e:
             print(f"  !! loi: {e}")
         state_file.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
