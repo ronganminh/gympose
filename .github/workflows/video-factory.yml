@@ -2,9 +2,9 @@ name: video-factory
 
 # Edit video tu link Google Drive -> ket qua luu o Artifacts (khong dang nhap Drive).
 #
-#  - Moi LINK = 1 JOB, cac job chay SONG SONG (toi da 20).
-#  - Link: file hoac thu muc Drive, de quyen "Bat ky ai co duong lien ket". Thu muc toi da 50 file
-#    (gioi han cua gdown) -> thu muc lon thi chia thanh nhieu link.
+#  - MOI VIDEO = 1 JOB, cac job chay SONG SONG (toi da 20 cung luc, 256 video / lan chay).
+#    Link thu muc duoc tu mo ra tung file video; link file = 1 job.
+#  - Link: file hoac thu muc Drive, de quyen "Bat ky ai co duong lien ket".
 #  - Video tap dai -> gympose cat clip TAP/POSE (CPU) -> edit. Link da la clip ngan: bo tick "extract".
 #  - LUU Y: repo public -> log + artifact ai co tai khoan GitHub cung xem/tai duoc.
 
@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
     inputs:
       links:
-        description: "Link Drive (file / thu muc), cach nhau bang dau cach, dau phay hoac xuong dong. Moi link = 1 job"
+        description: "Link Drive (file / thu muc), cach nhau bang dau cach, dau phay hoac xuong dong. Moi video = 1 job"
         required: true
       music_link:
         description: "Link Drive nhac nen (file / thu muc) - dung chung cho moi job, de trong = khong nhac"
@@ -54,25 +54,34 @@ jobs:
       matrix: ${{ steps.set.outputs.matrix }}
       count: ${{ steps.set.outputs.count }}
     steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -q "gdown>=5.2.0"
       - id: set
         env:
           LINKS: ${{ inputs.links }}
         run: |
-          python3 - <<'PY' >> "$GITHUB_OUTPUT"
-          import json, os, re
-          items = [x for x in re.split(r"[\s,;]+", os.environ.get("LINKS", "")) if x]
-          seen, out = set(), []
-          for x in items:
-              if x not in seen:
-                  seen.add(x); out.append({"i": f"{len(out) + 1:02d}", "link": x})
-          print("matrix=" + json.dumps({"job": out}))
-          print(f"count={len(out)}")
+          python local_ai_video_factory/scripts/gha_job.py --expand "$LINKS" > matrix.json
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          d = json.load(open("matrix.json", encoding="utf-8"))
+          print("matrix=" + json.dumps(d, ensure_ascii=False))
+          print(f"count={len(d['job'])}")
+          PY
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          d = json.load(open("matrix.json", encoding="utf-8"))
+          print(f"### {len(d['job'])} video -> {len(d['job'])} job\n")
+          for j in d["job"]:
+              print(f"- {j['i']}: {j['name'] or j['link']}")
           PY
 
   edit:
     needs: setup
     if: needs.setup.outputs.count != '0'
-    name: edit ${{ matrix.job.i }}
+    name: edit ${{ matrix.job.i }} ${{ matrix.job.name }}
     runs-on: ubuntu-latest
     timeout-minutes: 350
     strategy:
