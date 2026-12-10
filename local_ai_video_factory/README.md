@@ -89,6 +89,8 @@ Giới hạn:
 - Mặc định chấm cảnh bằng chỉ số hình ảnh (`ai = none`). Chọn `ollama` thì AI xem hình trên CPU, rất chậm.
 - Repo public nên log và artifact ai có tài khoản GitHub cũng xem và tải được. Artifact tự xoá sau `retention_days` ngày (mặc định 7).
 
+Tải video về máy tự động: bấm đúp `scripts/tai_video.bat`, dán run id hoặc link run (để trống = tải mọi lần chạy mới chưa tải). Script tải artifact, giải nén lấy `.mp4` vào `%USERPROFILE%\Videos\VideoFactory` rồi xoá zip; artifact đã tải được nhớ trong `.da_tai.json` nên không tải lại. Cần GitHub CLI đã đăng nhập (`winget install GitHub.cli`, `gh auth login`).
+
 Chạy thử job trên máy: `python local_ai_video_factory/scripts/gha_job.py --link <thư mục hoặc link> --out out [--no-extract] [--fx]` (chạy từ gốc repo).
 
 ## 3. Model
