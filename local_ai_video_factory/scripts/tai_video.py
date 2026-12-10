@@ -1,15 +1,21 @@
-"""Tai video thanh pham tu GitHub Actions (artifact) -> giai nen lay .mp4 -> xoa zip.
+"""Tai video thanh pham tu GitHub Actions (artifact) -> giai nen lay .mp4 + anh -> xoa zip.
+
+Moi lan tai dua vao thu muc theo NGAY TAI:  <out>/2026-12-10/video.mp4
+                                             <out>/2026-12-10/anh/<ten video>/<ten video>_01.jpg
 
   python tai_video.py                         # tai TAT CA lan chay moi chua tai (nho trong .da_tai.json)
   python tai_video.py 48540350954             # 1 hoac nhieu run id
   python tai_video.py https://github.com/ronganminh/gympose/actions/runs/48540350954
   python tai_video.py --out D:/Video --plan   # thu muc khac, giu ca file .plan.json
+  python tai_video.py --no-anh                # chi lay video, bo anh
 
 Can GitHub CLI (gh) da dang nhap:  winget install GitHub.cli  roi  gh auth login
 """
 from __future__ import annotations
 
 import argparse
+import datetime
+import os
 import json
 import re
 import shutil
@@ -113,7 +119,8 @@ def unique(path: Path) -> Path:
     return path.with_name(f"{path.stem}_{i}{path.suffix}")
 
 
-def download_run(repo: str, rid: str, out: Path, state: dict, keep_plan: bool, token: str) -> int:
+def download_run(repo: str, rid: str, out: Path, day: Path, state: dict, keep_plan: bool,
+                 keep_img: bool, token: str) -> int:
     arts = gh_json("api", f"repos/{repo}/actions/runs/{rid}/artifacts?per_page=100")["artifacts"]
     if not arts:
         print(f"Run {rid}: khong co artifact (chua xong / loi / chua co video)")
@@ -145,25 +152,31 @@ def download_run(repo: str, rid: str, out: Path, state: dict, keep_plan: bool, t
         try:
             with zipfile.ZipFile(zp) as z:
                 for info in z.infolist():
-                    name = Path(info.filename).name
-                    if info.is_dir() or not (name.lower().endswith(".mp4") or
+                    rel = Path(info.filename.replace("\\", "/"))
+                    name, low = rel.name, rel.name.lower()
+                    is_img = low.endswith((".jpg", ".jpeg", ".png"))
+                    if info.is_dir() or not (low.endswith(".mp4") or (keep_img and is_img) or
                                              (keep_plan and name.endswith(".plan.json"))):
                         continue
-                    if "/clips/" in "/" + info.filename.replace("\\", "/"):
-                        dst = unique(out / "clips" / name)
+                    if "clips" in rel.parts[:-1]:
+                        dst = unique(day / "clips" / name)
+                    elif is_img:                           # anh/<ten video>/<ten video>_01.jpg
+                        sub = rel.parent.name if rel.parent.name not in ("", "anh") else "khac"
+                        dst = unique(day / "anh" / sub / name)
                     else:
-                        dst = unique(out / name)
+                        dst = unique(day / name)
                     dst.parent.mkdir(parents=True, exist_ok=True)
                     with z.open(info) as src, open(dst, "wb") as fh:
                         shutil.copyfileobj(src, fh, 1 << 20)
-                    got.append(dst.name)
+                    got.append(str(dst.relative_to(out)))
         except zipfile.BadZipFile:
             print("  !! file zip hong -> xoa, lan sau tai lai tu dau")
             zp.unlink(missing_ok=True)
             continue
         zp.unlink(missing_ok=True)                         # xoa zip sau khi giai nen
-        vids = [g for g in got if g.lower().endswith(".mp4")]
-        print(f"     -> {len(vids)} video: " + ", ".join(vids))
+        vids = [Path(g).name for g in got if g.lower().endswith(".mp4")]
+        nimg = sum(g.lower().endswith((".jpg", ".jpeg", ".png")) for g in got)
+        print(f"     -> {len(vids)} video, {nimg} anh: " + ", ".join(vids))
         state["artifacts"][aid] = {"run": rid, "name": a["name"], "files": got}
         n += len(vids)
     return n
@@ -176,6 +189,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--repo", default=REPO)
     ap.add_argument("--last", type=int, default=30, help="khi de trong run: xet N lan chay gan nhat")
     ap.add_argument("--plan", action="store_true", help="giu ca file .plan.json")
+    ap.add_argument("--no-anh", action="store_true", help="khong lay anh, chi lay video")
+    ap.add_argument("--open", action="store_true", help="xong thi mo thu muc ngay hom nay")
     args = ap.parse_args(argv)
 
     if not shutil.which("gh"):
@@ -204,16 +219,21 @@ def main(argv: list[str] | None = None) -> int:
         print("Khong co lan chay nao de tai.")
         return 0
 
-    print(f"Luu vao: {out}")
+    day = out / datetime.date.today().isoformat()      # thu muc theo ngay tai
+    print(f"Luu vao: {day}")
     total = 0
     for rid in ids:
         print(f"Run {rid}:")
         try:
-            total += download_run(args.repo, rid, out, state, args.plan, token)
+            total += download_run(args.repo, rid, out, day, state, args.plan, not args.no_anh, token)
         except RuntimeError as e:
             print(f"  !! loi: {e}")
         state_file.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
-    print(f"\nXong: {total} video moi trong {out}")
+    print(f"\nXong: {total} video moi trong {day}")
+    if args.open:
+        target = day if day.exists() else out
+        if hasattr(os, "startfile"):
+            os.startfile(target)
     return 0
 
 

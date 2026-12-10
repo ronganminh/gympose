@@ -143,6 +143,30 @@ def extract(raws: list[Path], work: Path, labels: list[str], min_seg: float, bat
     return n
 
 
+def snapshots(video: Path, dest: Path, n: int) -> list[Path]:
+    """Chup n anh JPG tu video thanh pham, rai deu (moi anh lay khung dai dien trong ~1.5s
+    bang filter thumbnail -> tranh khung mo / dang chuyen canh)."""
+    if n <= 0:
+        return []
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                        "-of", "csv=p=0", str(video)], capture_output=True, text=True)
+    try:
+        dur = float(r.stdout.strip())
+    except ValueError:
+        return []
+    dest.mkdir(parents=True, exist_ok=True)
+    got = []
+    for i in range(n):
+        t = max(0.0, dur * (i + 0.5) / n - 0.75)
+        jpg = dest / f"{video.stem}_{i + 1:02d}.jpg"
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{t:.2f}", "-t", "1.5", "-i", str(video),
+                        "-vf", "thumbnail=30", "-frames:v", "1", "-q:v", "2", str(jpg)],
+                       capture_output=True)
+        if jpg.exists() and jpg.stat().st_size > 0:
+            got.append(jpg)
+    return got
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--link", help="link Drive (file / thu muc) hoac duong dan tren may")
@@ -159,6 +183,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--fx", action="store_true", help="bat punch zoom + sound effect")
     ap.add_argument("--target-duration", type=float, default=0, help="giay; 0 = theo settings.yaml")
     ap.add_argument("--videos", type=int, default=3, help="so video ra tu MOI file goc (clip khac nhau)")
+    ap.add_argument("--images", type=int, default=5, help="so anh chup tu MOI video thanh pham (0 = khong)")
     ap.add_argument("--keep-clips", action="store_true", help="chep ca clip da cat vao ket qua")
     args = ap.parse_args(argv)
     if args.expand is not None:
@@ -247,12 +272,15 @@ def main(argv: list[str] | None = None) -> int:
     summary = res.get("summary", {})
     log(json.dumps(summary, ensure_ascii=False, default=str))
     log(f"== Xong: {len(vids)} video -> {out}")
+    nimg = 0
     for v in vids:
-        log(f"  {v.name}  {v.stat().st_size / 1e6:.1f} MB")
+        imgs = snapshots(v, out / "anh" / v.stem, args.images)
+        nimg += len(imgs)
+        log(f"  {v.name}  {v.stat().st_size / 1e6:.1f} MB, {len(imgs)} anh")
     gs = os.environ.get("GITHUB_STEP_SUMMARY")
     if gs:
         with open(gs, "a", encoding="utf-8") as fh:
-            fh.write(f"### Job {os.environ.get('JOB_INDEX', '')}: {len(vids)} video\n\n")
+            fh.write(f"### Job {os.environ.get('JOB_INDEX', '')}: {len(vids)} video, {nimg} anh\n\n")
             for v in vids:
                 fh.write(f"- `{v.name}` ({v.stat().st_size / 1e6:.1f} MB)\n")
             fh.write("\n")

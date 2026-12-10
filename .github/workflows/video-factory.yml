@@ -36,6 +36,9 @@ on:
         type: choice
         options: [none, ollama]
         default: none
+      images:
+        description: "So anh chup tu MOI video thanh pham (0 = khong chup)"
+        default: "5"
       keep_clips:
         description: "Kem ca clip da cat vao artifact"
         type: boolean
@@ -139,9 +142,10 @@ jobs:
           AI: ${{ inputs.ai }}
           KEEP: ${{ inputs.keep_clips }}
           NVID: ${{ inputs.videos }}
+          NIMG: ${{ inputs.images }}
         run: |
           args=(--link "$LINK" --music-link "$MUSIC" --out "out/job-$JOB_INDEX" --work work
-                --ai "$AI" --target-duration "${DUR:-0}" --videos "${NVID:-3}")
+                --ai "$AI" --target-duration "${DUR:-0}" --videos "${NVID:-3}" --images "${NIMG:-5}")
           [ "$EXTRACT" = "true" ] || args+=(--no-extract)
           [ "$FX" = "true" ] && args+=(--fx)
           [ "$KEEP" = "true" ] && args+=(--keep-clips)

@@ -82,14 +82,14 @@ Workflow `.github/workflows/video-factory.yml` ở gốc repo. **Mỗi video ch�
    - `extract`: tick nếu link là video tập dài, để gympose cắt clip TAP/POSE trước. Bỏ tick nếu link đã là clip ngắn.
    - `videos`: số video ra từ **mỗi file video gốc** (mặc định 3). Các video dùng clip khác nhau; khi hết clip mới thì video sau trộn một phần clip của các video trước.
    - `fx`: bật punch zoom và sound effect.
-3. Chạy xong, mở lần chạy đó, kéo xuống mục **Artifacts** và tải `video-01`, `video-02`... Mỗi artifact là kết quả của một video gốc (danh sách số thứ tự ↔ tên video nằm ở trang tóm tắt của lần chạy).
+3. Chạy xong, mở lần chạy đó, kéo xuống mục **Artifacts** và tải `video-01`, `video-02`... Mỗi artifact là kết quả của một video gốc, kèm 5 ảnh chụp từ mỗi video thành phẩm trong thư mục `anh/` (đổi số ảnh ở ô `images`, 0 = không chụp) (danh sách số thứ tự ↔ tên video nằm ở trang tóm tắt của lần chạy).
 
 Giới hạn:
 - Máy GitHub không có GPU nên gympose cắt clip chậm hơn Colab (video 30 phút mất khoảng 12–20 phút). Mỗi job chạy tối đa khoảng 6 giờ.
 - Mặc định chấm cảnh bằng chỉ số hình ảnh (`ai = none`). Chọn `ollama` thì AI xem hình trên CPU, rất chậm.
 - Repo public nên log và artifact ai có tài khoản GitHub cũng xem và tải được. Artifact tự xoá sau `retention_days` ngày (mặc định 7).
 
-Tải video về máy tự động: bấm đúp `scripts/tai_video.bat`, dán run id hoặc link run (để trống = tải mọi lần chạy mới chưa tải). Script tải artifact, giải nén lấy `.mp4` vào `%USERPROFILE%\Videos\VideoFactory` rồi xoá zip; artifact đã tải được nhớ trong `.da_tai.json` nên không tải lại. Cần GitHub CLI đã đăng nhập (`winget install GitHub.cli`, `gh auth login`).
+Tải video về máy tự động: bấm đúp `scripts/tai_video.bat`, dán run id hoặc link run (để trống = tải mọi lần chạy mới chưa tải). Script tải artifact, giải nén video vào thư mục theo **ngày tải** `%USERPROFILE%\Videos\VideoFactory\YYYY-MM-DD\`, ảnh vào `...\YYYY-MM-DD\anh\<tên video>\` (`--no-anh` để bỏ ảnh), rồi xoá zip; rớt mạng thì tự tải tiếp; artifact đã tải được nhớ trong `.da_tai.json` nên không tải lại. Cần GitHub CLI đã đăng nhập (`winget install GitHub.cli`, `gh auth login`).
 
 Chạy thử job trên máy: `python local_ai_video_factory/scripts/gha_job.py --link <thư mục hoặc link> --out out [--no-extract] [--fx]` (chạy từ gốc repo).
 
