@@ -220,3 +220,24 @@ def test_three_videos_per_source_file(cfg_factory, tmp_path):
     assert keys[0].isdisjoint(keys[1]) and keys[0].isdisjoint(keys[2]) and keys[1].isdisjoint(keys[2])
     assert all(not r["plan"]["subtitles"]["enabled"] and r["plan"]["overlay_text"] == "" for r in rs)
     p.close()
+
+
+def test_full_range_source_outputs_yuv420p(media, cfg_factory, tmp_path):
+    """Video dien thoai full range (yuvj420p / color_range=pc) -> dau ra van yuv420p (QC dat)."""
+    import subprocess
+    src = tmp_path / "phone.mp4"
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=720x1280:r=30:d=6",
+                    "-f", "lavfi", "-i", "sine=f=440:d=6", "-pix_fmt", "yuvj420p", "-color_range", "pc",
+                    "-c:v", "libx264", "-c:a", "aac", "-shortest", str(src)], check=True)
+    assert ffprobe(src).pix_fmt in ("yuvj420p", "yuv420p")
+    plan = _plan(media)
+    for c in plan["clips"]:
+        c.update(source=str(src), start=min(c["start"], 3.0), end=min(c["start"], 3.0) + 2.0, crop=None,
+                 framing="crop", speed=1.0, duration=2.0, has_audio=True)
+    from src.edit_planner import timeline_duration
+    plan["estimated_duration"] = timeline_duration(plan)
+    out = tmp_path / "out.mp4"
+    rr = video_renderer.render(plan, out, tmp_path / "w", None, cfg_factory(), tmp_path / "ff.log")
+    assert rr["ok"], rr
+    assert ffprobe(out).pix_fmt == "yuv420p"
+    assert quality_checker.check(out, plan, cfg_factory())["ok"]

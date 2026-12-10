@@ -80,7 +80,8 @@ def _clip_video_chain(i: int, c: dict, W: int, H: int, fps: int, opt: RenderOpti
         post.append(f"eq=brightness={col.get('brightness', 0):.3f}:contrast={col.get('contrast', 1):.3f}"
                     f":saturation={col.get('saturation', 1):.3f}")
     post.append(f"tpad=stop_mode=clone:stop_duration=2,trim=duration={D:.3f},setpts=PTS-STARTPTS")
-    post.append("format=yuv420p,setsar=1,settb=AVTB")
+    # video dien thoai thuong full range (yuvj420p / pc): doi ve dai chuan tv -> dau ra yuv420p, mau dung
+    post.append("scale=out_range=tv,format=yuv420p,setsar=1,settb=AVTB")
     return f"{frame},{','.join(post)}[v{i}]"
 
 
@@ -155,7 +156,7 @@ def build_command(plan: dict, out: Path, ass_name: str | None, opt: RenderOption
         fc.append(f"[{logo_idx}:v]scale={lw}:-1,format=rgba,colorchannelmixer=aa=0.85[lg]")
         fc.append(f"{vl}[lg]overlay=main_w-overlay_w-{W // 27}:{H // 32}[vl]")
         vl = "[vl]"
-    fc.append(f"{vl}format=yuv420p[vout]")
+    fc.append(f"{vl}scale=out_range=tv,format=yuv420p[vout]")
     # ---- am thanh
     plan_audio = dict(plan)
     if not opt.loudnorm:
@@ -171,7 +172,7 @@ def build_command(plan: dict, out: Path, ass_name: str | None, opt: RenderOption
     else:
         p, crf = PRESETS.get(opt.preset, PRESETS["balanced"])
         cmd += ["-c:v", "libx264", "-preset", p, "-crf", str(crf)]
-    cmd += ["-profile:v", "high", "-r", str(fps), "-pix_fmt", "yuv420p",
+    cmd += ["-profile:v", "high", "-r", str(fps), "-pix_fmt", "yuv420p", "-color_range", "tv",
             "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
             "-movflags", "+faststart", "-t", f"{total:.3f}", str(out)]
     return cmd, total

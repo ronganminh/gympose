@@ -220,7 +220,10 @@ def main(argv: list[str] | None = None) -> int:
         over["editing"].update({"punch_zoom": True})
         over["sfx"] = {"enabled": True}
     if args.target_duration > 0:
-        over["video"] = {"target_duration": args.target_duration}
+        t = float(args.target_duration)
+        # chua khoang du: render lai che do an toan (bo chuyen canh) dai hon vai giay
+        over["video"] = {"target_duration": t, "min_duration": round(min(20.0, t * 0.6), 1),
+                         "max_duration": round(max(t + 15.0, t * 1.25), 1)}
     cfg = load_config(None, over)
     setup_logging()
     rep = check_environment(cfg["temp_folder"])
