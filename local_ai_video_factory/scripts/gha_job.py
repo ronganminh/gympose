@@ -167,51 +167,30 @@ def _read_range(src: str, start: float, end: float, max_frames: int = 60):
     return frames, fps / step
 
 
-def pose_photos(video: Path, dest: Path, n: int) -> list[Path]:
-    """Chon n anh POSE dep + net cho 1 video thanh pham.
-
-    Lay tu CLIP GOC ma video da dung (do phan giai day du, khong vien mo), uu tien clip nhan
-    POSE. Cham diem moi frame bang gympose.pick_photos (net vung nguoi, thay mat, du keypoint,
-    dung yen, nguoi to + giua khung, loai nguoi nam) -> moi clip lay frame tot nhat -> chon n clip
-    tot nhat (moi anh 1 clip khac nhau). Khong co gympose/ultralytics -> chup rai deu."""
-    plan_p = video.with_suffix(".plan.json")
-    try:
-        if str(REPO) not in sys.path:
-            sys.path.insert(0, str(REPO))
-        import cv2
-        from gympose import pick_photos as pp
-        clips = json.loads(plan_p.read_text(encoding="utf-8"))["clips"]
-    except Exception as e:                              # noqa: BLE001
-        log(f"  (anh: khong dung duoc gympose ({e}) -> chup rai deu tu video)")
-        return snapshots(video, dest, n)
-    seen, cands = set(), []
-    for c in clips:
-        key = (c["source"], round(float(c["start"]), 1))
-        if key in seen or not Path(c["source"]).exists():
-            continue
-        seen.add(key)
-        cands.append(c)
-    pose = [c for c in cands if CLIP_LABEL.get(Path(c["source"]).name) == "POSE"]
-    if len(pose) >= n:
-        cands = pose
+def _score_pool(segs: list[tuple[str, float, float, bool]]) -> list[tuple[dict, object]]:
+    """Cham diem frame cua cac doan (src, start, end, la_POSE) bang gympose.pick_photos.
+    Giu toi da 3 frame tot nhat/doan, roi cham lai TOAN CUC (net + dung yen so sanh giua
+    cac doan). Tra [(row, frame)] da sap xep tot -> xau; row["clip"] = chi so doan."""
     import numpy as np
-    pool = []                                           # (clip, row, frame) - giu 3 frame tot nhat/clip
-    for ci, c in enumerate(cands):
-        frames, fps = _read_range(c["source"], float(c["start"]), float(c["end"]))
+    from gympose import pick_photos as pp
+    pool = []
+    for ci, (src, a, b, is_pose) in enumerate(segs):
+        frames, fps = _read_range(src, a, b)
         ranked, _m = pp.rank(pp.measure_frames(frames, fps), len(frames), muc="bat_ky")
         for r in pp.select(ranked, 3, 0.5):
-            r["clip"], r["pose"] = ci, CLIP_LABEL.get(Path(c["source"]).name) == "POSE"
+            r["clip"], r["pose"] = ci, is_pose
+            r.pop("kp", None)
             pool.append((r, frames[r["idx"]]))
         del frames
     if not pool:
-        return snapshots(video, dest, n)
+        return []
 
-    def n01(a):
-        a = np.asarray(a, dtype=float)
-        lo, hi = np.nanpercentile(a, 5), np.nanpercentile(a, 95)
-        return np.clip((a - lo) / max(hi - lo, 1e-9), 0, 1)
+    def n01(x):
+        x = np.asarray(x, dtype=float)
+        lo, hi = np.nanpercentile(x, 5), np.nanpercentile(x, 95)
+        return np.clip((x - lo) / max(hi - lo, 1e-9), 0, 1)
     rows = [r for r, _ in pool]
-    sharp = n01(np.log1p([r["sharp_raw"] for r in rows]))   # so sanh net GIUA cac clip
+    sharp = n01(np.log1p([r["sharp_raw"] for r in rows]))
     mot = np.asarray([r.get("motion_raw", np.nan) for r in rows], dtype=float)
     mot = np.where(np.isnan(mot), np.nanmedian(mot) if np.isfinite(mot).any() else 0, mot)
     still = 1 - n01(mot)
@@ -221,21 +200,19 @@ def pose_photos(video: Path, dest: Path, n: int) -> list[Path]:
         if r["face"] < 0.5:
             g *= 0.5                                    # quay lung / khong thay mat
         if not (r.get("vai_khuyu") and r.get("dung") and r.get("du_to")):
-            g *= 0.7                                    # nguoi nam / qua nho / mat vai
+            g *= 0.7                                    # nguoi nam / ngoi / qua nho / mat vai
+        if b < 0.3:
+            g *= 0.6                                    # dang chuyen dong manh -> de nhoe
         if not r["pose"]:
             g *= 0.85
         r["g"] = g
     pool.sort(key=lambda x: -x[0]["g"])
-    picked, used = [], set()
-    for x in pool:                                      # vong 1: moi clip 1 anh
-        if x[0]["clip"] not in used:
-            picked.append(x)
-            used.add(x[0]["clip"])
-    picked = picked[:n]
-    if len(picked) < n:                                 # it clip -> lay them frame khac
-        picked += [x for x in pool if all(x is not y for y in picked)][: n - len(picked)]
-    if not picked:
-        return snapshots(video, dest, n)
+    return pool
+
+
+def _save_photos(picked, dest: Path, stem: str) -> list[Path]:
+    import cv2
+    from gympose import pick_photos as pp
     dest.mkdir(parents=True, exist_ok=True)
     got = []
     for i, (_r, img) in enumerate(picked, 1):
@@ -243,10 +220,97 @@ def pose_photos(video: Path, dest: Path, n: int) -> list[Path]:
         tw, th = (1920, 1080) if w > h else (1080, 1920)
         if max(w, h) >= max(tw, th):
             tw = th = 0                                 # du lon -> giu nguyen co, chi lam net
-        jpg = dest / f"{video.stem}_{i:02d}.jpg"
+        jpg = dest / f"{stem}_{i:02d}.jpg"
         cv2.imwrite(str(jpg), pp.enhance(img, tw, th, sharpen=0.5), [cv2.IMWRITE_JPEG_QUALITY, 95])
         got.append(jpg)
     return got
+
+
+def _clip_dur(p: Path) -> float:
+    r = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(p)],
+                       capture_output=True, text=True)
+    try:
+        return float(r.stdout.strip())
+    except ValueError:
+        return 0.0
+
+
+def make_photos(vids: list[Path], inp: Path, n: int) -> dict[Path, list[Path]]:
+    """Anh POSE dep + net cho cac video thanh pham.
+
+    Co nhan gympose (da cat): lay tu TOAN BO clip POSE cua video goc (khong chi clip video da
+    dung), BO HAN clip TAP; cac ban v1/v2/v3 cung nguon nhan anh tu CAC CLIP KHAC NHAU (chia
+    vong tron theo diem). Thieu clip POSE thi ra it anh hon, khong chen anh dang tap.
+    Khong co nhan (link la clip ngan san): lay tu cac doan video da dung.
+    Khong co gympose/ultralytics: chup rai deu tu video."""
+    res: dict[Path, list[Path]] = {}
+    if n <= 0 or not vids:
+        return res
+    try:
+        if str(REPO) not in sys.path:
+            sys.path.insert(0, str(REPO))
+        import cv2  # noqa: F401
+        from gympose import pick_photos  # noqa: F401
+    except Exception as e:                              # noqa: BLE001
+        log(f"  (anh: khong dung duoc gympose ({e}) -> chup rai deu tu video)")
+        return {v: snapshots(v, v.parent / "anh" / v.stem, n) for v in vids}
+
+    pose_clips = sorted(inp / k for k, lab in CLIP_LABEL.items() if lab == "POSE" and (inp / k).exists())
+    if CLIP_LABEL:
+        groups: dict[str, list[Path]] = {}              # nguon goc -> cac clip POSE
+        for c in pose_clips:
+            groups.setdefault(c.name.split("__")[0], []).append(c)
+        by_src: dict[str, list[Path]] = {}              # nguon goc -> cac video thanh pham
+        for v in vids:
+            try:
+                srcs = [Path(c["source"]).name for c in
+                        json.loads(v.with_suffix(".plan.json").read_text(encoding="utf-8"))["clips"]]
+            except Exception:                           # noqa: BLE001
+                srcs = []
+            key = next((s.split("__")[0] for s in srcs if s.split("__")[0] in groups), "")
+            by_src.setdefault(key, []).append(v)
+        for key, vs in by_src.items():
+            clips = groups.get(key, [])
+            log(f"  anh: {len(clips)} clip POSE cua '{key or '?'}' -> {len(vs)} video x {n} anh")
+            pool = _score_pool([(str(c), 0.0, _clip_dur(c), True) for c in clips])
+            best, used = [], set()
+            for x in pool:                              # frame tot nhat cua moi clip, xep theo diem
+                if x[0]["clip"] not in used:
+                    best.append(x)
+                    used.add(x[0]["clip"])
+            vs = sorted(vs, key=lambda p: p.name)
+            for k, v in enumerate(vs):                  # chia vong tron: moi ban clip khac nhau
+                mine = best[k::len(vs)][:n]
+                if len(mine) < n:                       # it clip -> them frame thu 2 cua clip minh
+                    own = {x[0]["clip"] for x in mine}
+                    mine += [x for x in pool if x[0]["clip"] in own and all(x is not y for y in mine)][: n - len(mine)]
+                res[v] = _save_photos(mine, v.parent / "anh" / v.stem, v.stem)
+        return res
+
+    for v in vids:                                      # khong co nhan: tu cac doan video da dung
+        try:
+            clips = json.loads(v.with_suffix(".plan.json").read_text(encoding="utf-8"))["clips"]
+        except Exception:                               # noqa: BLE001
+            res[v] = snapshots(v, v.parent / "anh" / v.stem, n)
+            continue
+        seen, segs = set(), []
+        for c in clips:
+            key = (c["source"], round(float(c["start"]), 1))
+            if key not in seen and Path(c["source"]).exists():
+                seen.add(key)
+                segs.append((c["source"], float(c["start"]), float(c["end"]), False))
+        pool = _score_pool(segs)
+        picked, used = [], set()
+        for x in pool:
+            if x[0]["clip"] not in used:
+                picked.append(x)
+                used.add(x[0]["clip"])
+        picked = picked[:n]
+        if len(picked) < n:
+            picked += [x for x in pool if all(x is not y for y in picked)][: n - len(picked)]
+        res[v] = _save_photos(picked, v.parent / "anh" / v.stem, v.stem) if picked else \
+            snapshots(v, v.parent / "anh" / v.stem, n)
+    return res
 
 
 def snapshots(video: Path, dest: Path, n: int) -> list[Path]:
@@ -378,11 +442,10 @@ def main(argv: list[str] | None = None) -> int:
     summary = res.get("summary", {})
     log(json.dumps(summary, ensure_ascii=False, default=str))
     log(f"== Xong: {len(vids)} video -> {out}")
-    nimg = 0
+    photos = make_photos(vids, inp, args.images)
+    nimg = sum(len(x) for x in photos.values())
     for v in vids:
-        imgs = pose_photos(v, out / "anh" / v.stem, args.images) if args.images > 0 else []
-        nimg += len(imgs)
-        log(f"  {v.name}  {v.stat().st_size / 1e6:.1f} MB, {len(imgs)} anh")
+        log(f"  {v.name}  {v.stat().st_size / 1e6:.1f} MB, {len(photos.get(v, []))} anh")
     gs = os.environ.get("GITHUB_STEP_SUMMARY")
     if gs:
         with open(gs, "a", encoding="utf-8") as fh:
