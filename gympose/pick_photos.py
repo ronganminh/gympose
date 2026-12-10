@@ -119,9 +119,13 @@ def measure(clip_path, batch=8):
                 local.unlink()
             except OSError:
                 pass
-    if not frames:
-        return [], [], fps
+    return measure_frames(frames, fps, batch), frames, fps
 
+
+def measure_frames(frames, fps, batch=8):
+    """Cham diem tung frame (da doc san) -> rows. Dung khi chi can 1 doan cua clip."""
+    if not frames:
+        return []
     H, W = frames[0].shape[:2]
     model = pf.get_model()
     rows = []
@@ -189,7 +193,7 @@ def measure(clip_path, batch=8):
             b2["motion_raw"] = float(
                 np.mean(np.linalg.norm(kb[m, :2] - ka[m, :2], axis=1))
                 / (max(1e-6, b2["fill"]) * 1000))
-    return rows, frames, fps
+    return rows
 
 
 def rank(rows, n_frames, muc="nua_tren"):

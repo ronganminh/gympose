@@ -124,7 +124,7 @@ jobs:
         run: |
           pip install -q torch torchvision --index-url https://download.pytorch.org/whl/cpu
           pip install -q -r local_ai_video_factory/requirements.txt "gdown>=5.2.0"
-          if [ "${{ inputs.extract }}" = "true" ]; then
+          if [ "${{ inputs.extract }}" = "true" ] || [ "${{ inputs.images }}" != "0" ]; then
             pip install -q "ultralytics>=8.4" "scikit-learn==1.7.2" "pandas>=2.0" "joblib>=1.3"
           fi
           python -c "import cv2" 2>/dev/null || {
