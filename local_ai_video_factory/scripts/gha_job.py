@@ -26,7 +26,7 @@ AEXT = (".mp3", ".m4a", ".wav", ".aac", ".ogg", ".flac")
 
 
 def log(msg: str) -> None:
-    print(msg, flush=True)
+    print(msg, file=sys.stderr, flush=True)       # stdout de danh cho JSON cua --expand
 
 
 def drive_id(link: str) -> str | None:
@@ -34,6 +34,13 @@ def drive_id(link: str) -> str | None:
     if m:
         return m.group(1)
     return link if re.fullmatch(r"[A-Za-z0-9_-]{20,}", link) else None
+
+
+def _call(fn, **kw):
+    """Goi ham gdown chi voi tham so ban dang cai ho tro (gdown 4/5/6 khac nhau: remaining_ok, ...)."""
+    import inspect
+    ok = inspect.signature(fn).parameters
+    return fn(**{k: v for k, v in kw.items() if k in ok})
 
 
 def download(link: str, dest: Path) -> list[Path]:
@@ -56,18 +63,55 @@ def download(link: str, dest: Path) -> list[Path]:
         for i in range(1, 4):
             try:
                 if is_folder:
-                    gdown.download_folder(id=fid, output=str(dest), quiet=False, use_cookies=False,
-                                          remaining_ok=True)
+                    got = _call(gdown.download_folder, id=fid, output=str(dest), quiet=False, use_cookies=False,
+                                remaining_ok=True, resume=True)
                 else:
-                    gdown.download(id=fid, output=str(dest) + os.sep, quiet=False, use_cookies=False)
+                    got = _call(gdown.download, id=fid, output=str(dest) + os.sep, quiet=False, use_cookies=False,
+                                resume=True)
+                if not got:
+                    raise RuntimeError("gdown khong tai duoc file nao")
                 break
             except Exception as e:  # noqa: BLE001
-                log(f"gdown loi lan {i}: {e}")
+                log(f"gdown loi lan {i}: {type(e).__name__}: {e}")
                 if i == 3:
-                    raise SystemExit("Tai that bai - link phai de quyen 'Bat ky ai co duong lien ket' "
-                                     "(thu muc qua 50 file: chia nho thanh nhieu link)") from e
+                    raise SystemExit("Tai that bai - link phai de quyen 'Bat ky ai co duong lien ket'") from e
                 time.sleep(10 * i)
     return sorted(x for x in dest.rglob("*") if x.is_file())
+
+
+def expand_links(text: str) -> list[dict]:
+    """Chuoi link (cach/phay/xuong dong) -> 1 muc cho MOI video: link thu muc duoc mo ra tung file video
+    (moi video 1 job GitHub Actions). Link file giu nguyen. Trung lap bi bo."""
+    import gdown
+    out, seen = [], set()
+    for link in [x for x in re.split(r"[\s,;]+", text or "") if x]:
+        fid = drive_id(link)
+        if "/folders/" in link and fid:
+            files = None
+            for i in range(1, 4):
+                try:
+                    files = _call(gdown.download_folder, id=fid, output="_list" + os.sep, quiet=True,
+                                  use_cookies=False, skip_download=True, remaining_ok=True)
+                    break
+                except Exception as e:  # noqa: BLE001
+                    log(f"Liet ke thu muc loi lan {i}: {type(e).__name__}: {e}")
+                    time.sleep(5 * i)
+            if not files:
+                raise SystemExit(f"Khong liet ke duoc thu muc (da de 'Bat ky ai co duong lien ket'?): {link}")
+            vids = [f for f in files if Path(f.path).suffix.lower() in VEXT]
+            log(f"Thu muc {fid}: {len(files)} file, {len(vids)} video")
+            for f in vids:
+                if f.id not in seen:
+                    seen.add(f.id)
+                    out.append({"link": f"https://drive.google.com/file/d/{f.id}/view", "name": Path(f.path).name})
+        else:
+            key = fid or link
+            if key not in seen:
+                seen.add(key)
+                out.append({"link": link, "name": ""})
+    for i, it in enumerate(out, 1):
+        it["i"] = f"{i:03d}" if len(out) > 99 else f"{i:02d}"
+    return out
 
 
 def extract(raws: list[Path], work: Path, labels: list[str], min_seg: float, batch: int, inp: Path) -> int:
@@ -101,9 +145,10 @@ def extract(raws: list[Path], work: Path, labels: list[str], min_seg: float, bat
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--link", required=True, help="link Drive (file / thu muc) hoac duong dan tren may")
+    ap.add_argument("--link", help="link Drive (file / thu muc) hoac duong dan tren may")
+    ap.add_argument("--expand", metavar="LINKS", help="chi in matrix JSON: moi video trong cac link = 1 job")
     ap.add_argument("--music-link", default="", help="link Drive nhac nen (file / thu muc), de trong = khong nhac")
-    ap.add_argument("--out", required=True, help="thu muc ket qua (upload thanh artifact)")
+    ap.add_argument("--out", help="thu muc ket qua (upload thanh artifact)")
     ap.add_argument("--work", default="work", help="thu muc tam")
     ap.add_argument("--no-extract", action="store_true", help="link da la clip ngan -> edit thang, khong cat gympose")
     ap.add_argument("--labels", default="TAP,POSE")
@@ -116,6 +161,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--videos", type=int, default=3, help="so video ra tu MOI file goc (clip khac nhau)")
     ap.add_argument("--keep-clips", action="store_true", help="chep ca clip da cat vao ket qua")
     args = ap.parse_args(argv)
+    if args.expand is not None:
+        items = expand_links(args.expand)
+        if len(items) > 256:
+            raise SystemExit(f"{len(items)} video > 256 job/lan chay (gioi han GitHub) -> chia thanh nhieu lan chay")
+        print(json.dumps({"job": items}, ensure_ascii=False))
+        return 0
+    if not args.link or not args.out:
+        ap.error("can --link va --out")
 
     work, out = Path(args.work).resolve(), Path(args.out).resolve()
     raw_dir, inp, mus = work / "raw", work / "input", work / "music"

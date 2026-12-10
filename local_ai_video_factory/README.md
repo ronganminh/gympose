@@ -73,20 +73,19 @@ VF__video__target_duration=45 python scripts/run_pipeline.py   # ghi đè config
 
 ### Chạy trên GitHub Actions (không cần Colab, không đăng nhập Drive)
 
-Workflow `.github/workflows/video-factory.yml` ở gốc repo. Mỗi link Drive chạy thành **1 job**, các job chạy **song song** (tối đa 20). Video thành phẩm lưu ở **Artifacts** của lần chạy.
+Workflow `.github/workflows/video-factory.yml` ở gốc repo. **Mỗi video chạy thành 1 job**: link thư mục được tự tách ra thành từng video. Các job chạy **song song** (tối đa 20 cùng lúc, tối đa 256 video mỗi lần chạy). Video thành phẩm lưu ở **Artifacts** của lần chạy.
 
 1. Trên Drive, chuột phải thư mục hoặc file → *Chia sẻ* → *Bất kỳ ai có đường liên kết* → *Người xem*. Copy link.
 2. Trên GitHub: tab **Actions** → **video-factory** → **Run workflow**, rồi điền:
-   - `links`: một hoặc nhiều link, cách nhau bằng dấu cách, dấu phẩy hoặc xuống dòng. Mỗi link là một job.
+   - `links`: một hoặc nhiều link file hoặc thư mục, cách nhau bằng dấu cách, dấu phẩy hoặc xuống dòng.
    - `music_link`: link nhạc nền (file hoặc thư mục), dùng chung cho mọi job. Để trống thì video không có nhạc.
    - `extract`: tick nếu link là video tập dài, để gympose cắt clip TAP/POSE trước. Bỏ tick nếu link đã là clip ngắn.
    - `videos`: số video ra từ **mỗi file video gốc** (mặc định 3). Các video dùng clip khác nhau; khi hết clip mới thì video sau trộn một phần clip của các video trước.
    - `fx`: bật punch zoom và sound effect.
-3. Chạy xong, mở lần chạy đó, kéo xuống mục **Artifacts** và tải `video-01`, `video-02`... Mỗi artifact là kết quả của một link.
+3. Chạy xong, mở lần chạy đó, kéo xuống mục **Artifacts** và tải `video-01`, `video-02`... Mỗi artifact là kết quả của một video gốc (danh sách số thứ tự ↔ tên video nằm ở trang tóm tắt của lần chạy).
 
 Giới hạn:
-- Máy GitHub không có GPU nên gympose cắt clip chậm hơn Colab. Mỗi job chạy tối đa khoảng 6 giờ. Link chứa nhiều video thì nên chia thành nhiều link để chạy song song.
-- Một thư mục Drive tải được tối đa 50 file (giới hạn của gdown).
+- Máy GitHub không có GPU nên gympose cắt clip chậm hơn Colab (video 30 phút mất khoảng 12–20 phút). Mỗi job chạy tối đa khoảng 6 giờ.
 - Mặc định chấm cảnh bằng chỉ số hình ảnh (`ai = none`). Chọn `ollama` thì AI xem hình trên CPU, rất chậm.
 - Repo public nên log và artifact ai có tài khoản GitHub cũng xem và tải được. Artifact tự xoá sau `retention_days` ngày (mặc định 7).
 
