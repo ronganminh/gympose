@@ -37,8 +37,8 @@ on:
         options: [anh, none, ollama]
         default: anh
       images:
-        description: "So anh chup tu MOI video thanh pham (0 = khong chup)"
-        default: "5"
+        description: "So anh thumbnail dep nhat cho MOI video thanh pham (0 = khong chup)"
+        default: "2"
       keep_clips:
         description: "Kem ca clip da cat vao artifact"
         type: boolean
@@ -131,6 +131,35 @@ jobs:
             sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libgl1 libglib2.0-0 >/dev/null; }
           python -c "import cv2; print('opencv', cv2.__version__)"
 
+      - name: Ten model AI
+        id: aimodel
+        if: inputs.ai != 'none'
+        run: |
+          echo "name=$(python -c "import yaml;print(yaml.safe_load(open('local_ai_video_factory/config/settings.yaml',encoding='utf-8'))['model']['name'])")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache model AI (Ollama)
+        if: inputs.ai != 'none'
+        uses: actions/cache@v4
+        with:
+          path: ~/.ollama/models
+          key: ollama-${{ steps.aimodel.outputs.name }}
+
+      - name: Cai Ollama + tai model AI
+        if: inputs.ai != 'none'
+        env:
+          MODEL: ${{ steps.aimodel.outputs.name }}
+        run: |
+          command -v ollama >/dev/null || curl -fsSL https://ollama.com/install.sh | sh
+          # tat service he thong (luu model o thu muc khac) -> tu chay server, model o ~/.ollama/models (co cache)
+          sudo systemctl stop ollama 2>/dev/null || true
+          sudo systemctl disable ollama 2>/dev/null || true
+          mkdir -p ~/.ollama/models
+          OLLAMA_MODELS=$HOME/.ollama/models nohup ollama serve > ollama_serve.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:11434/api/version >/dev/null && break; sleep 1; done
+          ollama --version
+          ollama pull "$MODEL"
+          ollama list
+
       - name: Tai + cat + edit
         env:
           LINK: ${{ matrix.job.link }}
@@ -145,7 +174,7 @@ jobs:
           NIMG: ${{ inputs.images }}
         run: |
           args=(--link "$LINK" --music-link "$MUSIC" --out "out/job-$JOB_INDEX" --work work
-                --ai "$AI" --target-duration "${DUR:-0}" --videos "${NVID:-3}" --images "${NIMG:-5}")
+                --ai "$AI" --target-duration "${DUR:-0}" --videos "${NVID:-3}" --images "${NIMG:-2}")
           [ "$EXTRACT" = "true" ] || args+=(--no-extract)
           [ "$FX" = "true" ] && args+=(--fx)
           [ "$KEEP" = "true" ] && args+=(--keep-clips)

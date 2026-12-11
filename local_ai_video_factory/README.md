@@ -82,7 +82,7 @@ Workflow `.github/workflows/video-factory.yml` ở gốc repo. **Mỗi video ch�
    - `extract`: tick nếu link là video tập dài, để gympose cắt clip TAP/POSE trước. Bỏ tick nếu link đã là clip ngắn.
    - `videos`: số video ra từ **mỗi file video gốc** (mặc định 3). Các video dùng clip khác nhau; khi hết clip mới thì video sau trộn một phần clip của các video trước.
    - `fx`: bật punch zoom và sound effect.
-3. Chạy xong, mở lần chạy đó, kéo xuống mục **Artifacts** và tải `video-01`, `video-02`... Mỗi artifact là kết quả của một video gốc, kèm 5 ảnh chụp từ mỗi video thành phẩm trong thư mục `anh/` (đổi số ảnh ở ô `images`, 0 = không chụp). Ảnh chọn từ mọi clip POSE của video gốc, loại tay che mặt / trùng tư thế / chuyển động mạnh; ô `ai = anh` (mặc định) cho AI local qwen3-vl chấm lại như thumbnail, `none` để bỏ AI cho nhanh (danh sách số thứ tự ↔ tên video nằm ở trang tóm tắt của lần chạy).
+3. Chạy xong, mở lần chạy đó, kéo xuống mục **Artifacts** và tải `video-01`, `video-02`... Mỗi artifact là kết quả của một video gốc, kèm 2 ảnh thumbnail đẹp nhất cho mỗi video thành phẩm trong thư mục `anh/` (đổi số ảnh ở ô `images`, 0 = không chụp). Ảnh chọn từ mọi clip POSE của video gốc, loại tay che mặt / trùng tư thế / chuyển động mạnh; ô `ai = anh` (mặc định) cho AI local qwen3-vl chấm lại như thumbnail, `none` để bỏ AI cho nhanh (danh sách số thứ tự ↔ tên video nằm ở trang tóm tắt của lần chạy).
 
 Giới hạn:
 - Máy GitHub không có GPU nên gympose cắt clip chậm hơn Colab (video 30 phút mất khoảng 12–20 phút). Mỗi job chạy tối đa khoảng 6 giờ.

@@ -444,7 +444,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--fx", action="store_true", help="bat punch zoom + sound effect")
     ap.add_argument("--target-duration", type=float, default=0, help="giay; 0 = theo settings.yaml")
     ap.add_argument("--videos", type=int, default=3, help="so video ra tu MOI file goc (clip khac nhau)")
-    ap.add_argument("--images", type=int, default=5, help="so anh chup tu MOI video thanh pham (0 = khong)")
+    ap.add_argument("--images", type=int, default=2, help="so anh chup tu MOI video thanh pham (0 = khong)")
     ap.add_argument("--keep-clips", action="store_true", help="chep ca clip da cat vao ket qua")
     args = ap.parse_args(argv)
     if args.expand is not None:
