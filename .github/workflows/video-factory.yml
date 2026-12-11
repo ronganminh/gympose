@@ -32,10 +32,10 @@ on:
         description: "Do dai video (giay), 0 = mac dinh 35s"
         default: "0"
       ai:
-        description: "Cham diem canh: none = chi so hinh anh (nhanh), ollama = AI xem hinh tren CPU (rat cham)"
+        description: "AI local: anh = AI loc anh thumbnail (+~10-15 ph), none = khong AI (nhanh), ollama = AI cham ca canh video + anh (rat cham)"
         type: choice
-        options: [none, ollama]
-        default: none
+        options: [anh, none, ollama]
+        default: anh
       images:
         description: "So anh chup tu MOI video thanh pham (0 = khong chup)"
         default: "5"

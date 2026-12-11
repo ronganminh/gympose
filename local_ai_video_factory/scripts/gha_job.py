@@ -179,7 +179,7 @@ def _score_pool(segs: list[tuple[str, float, float, bool]]) -> list[tuple[dict, 
         ranked, _m = pp.rank(pp.measure_frames(frames, fps), len(frames), muc="bat_ky")
         for r in pp.select(ranked, 3, 0.5):
             r["clip"], r["pose"] = ci, is_pose
-            r.pop("kp", None)
+            r["kpn"], r["hand_face"] = _pose_shape(r.pop("kp", None))
             pool.append((r, frames[r["idx"]]))
         del frames
     if not pool:
@@ -205,9 +205,105 @@ def _score_pool(segs: list[tuple[str, float, float, bool]]) -> list[tuple[dict, 
             g *= 0.6                                    # dang chuyen dong manh -> de nhoe
         if not r["pose"]:
             g *= 0.85
+        if r["hand_face"]:
+            g *= 0.35                                   # tay che mat / che mieng
         r["g"] = g
     pool.sort(key=lambda x: -x[0]["g"])
     return pool
+
+
+POSE_DUP = 0.12          # do lech tu the (chuan hoa theo vai) < nguong -> coi la TRUNG tu the
+
+
+def _pose_shape(kp):
+    """-> (keypoint chuan hoa theo tam + be rong vai, co_tay_che_mat)."""
+    import numpy as np
+    if kp is None:
+        return None, False
+    ok = kp[:, 2] >= 0.5
+    if not (ok[5] and ok[6]):
+        return None, False
+    c = (kp[5, :2] + kp[6, :2]) / 2
+    sw = max(float(np.linalg.norm(kp[5, :2] - kp[6, :2])), 1.0)
+    z = (kp[:, :2] - c) / sw
+    z[~ok] = np.nan
+    hand = False
+    if ok[0]:
+        # Tay che mieng/mat: co tay NGAY TRUOC mat (lech ngang < 0.35 vai, duoi mui < 1 vai) va khuyu
+        # tay THAP (tay dua tu duoi len). Tay om SAU DAU: co tay o ben tai + khuyu gio cao -> khong tinh.
+        for w, e, sh in ((9, 7, 5), (10, 8, 6)):
+            if ok[w] and ok[e]:
+                dx, dy = (kp[w, 0] - kp[0, 0]) / sw, (kp[w, 1] - kp[0, 1]) / sw
+                if abs(dx) < 0.35 and -0.2 < dy < 1.0 and (kp[e, 1] - kp[sh, 1]) / sw > 0.3:
+                    hand = True
+    return z, hand
+
+
+def _same_pose(a: dict, b: dict) -> bool:
+    import numpy as np
+    if a.get("kpn") is None or b.get("kpn") is None:
+        return False
+    d = np.abs(a["kpn"] - b["kpn"])
+    if np.isfinite(d).sum() < 12:
+        return False
+    return float(np.nanmean(d)) < POSE_DUP
+
+
+def _distinct(pool, need: int):
+    """Frame tot nhat moi clip, xep theo diem, BO frame trung tu the voi frame da chon.
+    Thieu thi bu bang frame bi bo (van khac clip)."""
+    best, dup, used = [], [], set()
+    for x in pool:
+        if x[0]["clip"] in used:
+            continue
+        used.add(x[0]["clip"])
+        (dup if any(_same_pose(x[0], y[0]) for y in best) else best).append(x)
+    return best + dup[: max(0, need - len(best))]
+
+
+AI_PROMPT = (
+    "This is a frame from a fitness / physique video. Judge it as a THUMBNAIL photo for TikTok/YouTube.\n"
+    "Good thumbnail: the person is sharp (no motion blur), face clearly visible and looks good "
+    "(eyes open, not mid-word or grimacing), hands NOT covering the face or mouth, a strong flattering "
+    "pose that shows the physique, person well framed (not cut off awkwardly).\n"
+    "Return JSON: score 0-10 (10 = perfect thumbnail), and true/false flags."
+)
+AI_SCHEMA = {"type": "object", "properties": {
+    "score": {"type": "integer", "minimum": 0, "maximum": 10},
+    "face_covered": {"type": "boolean"}, "eyes_closed": {"type": "boolean"},
+    "blurry": {"type": "boolean"}, "awkward_pose": {"type": "boolean"},
+    "reason": {"type": "string"}},
+    "required": ["score", "face_covered", "eyes_closed", "blurry", "awkward_pose", "reason"]}
+AI_CLIENT = None         # OllamaClient khi --ai anh / ollama
+
+
+def _ai_rerank(cands):
+    """Lop 2: AI local (qwen3-vl qua Ollama) cham tung anh nhu thumbnail -> sap xep lai.
+    Anh bi AI danh dau loi (che mat, nham mat, mo) hoac < 4 diem xuong cuoi danh sach."""
+    import base64
+    import cv2
+    if AI_CLIENT is None or not cands:
+        return cands
+    t0 = time.time()
+    for r, img in cands:
+        h, w = img.shape[:2]
+        k = 768 / max(h, w)
+        small = cv2.resize(img, (int(w * k), int(h * k)), interpolation=cv2.INTER_AREA) if k < 1 else img
+        b64 = base64.b64encode(cv2.imencode(".jpg", small, [cv2.IMWRITE_JPEG_QUALITY, 90])[1]).decode()
+        try:
+            d = AI_CLIENT.chat_json([{"role": "user", "content": AI_PROMPT, "images": [b64]}], AI_SCHEMA)
+            sc = max(0, min(10, int(d.get("score", 5))))
+            bad = bool(d.get("face_covered") or d.get("eyes_closed") or d.get("blurry"))
+        except Exception as e:                          # noqa: BLE001
+            log(f"    AI loi ({e}) -> giu diem cu")
+            d, sc, bad = {}, 5, False
+        r["ai"], r["ai_bad"] = sc, bad or sc < 4
+        log(f"    AI {sc}/10{' LOAI' if r['ai_bad'] else ''}: {str(d.get('reason', ''))[:90]}")
+    gmax = max(r["g"] for r, _ in cands) or 1.0
+    for r, _ in cands:
+        r["g2"] = 0.5 * r["g"] / gmax + 0.5 * r["ai"] / 10
+    log(f"    AI cham {len(cands)} anh trong {time.time() - t0:.0f}s")
+    return sorted(cands, key=lambda x: (x[0]["ai_bad"], -x[0]["g2"]))
 
 
 def _save_photos(picked, dest: Path, stem: str) -> list[Path]:
@@ -273,11 +369,9 @@ def make_photos(vids: list[Path], inp: Path, n: int) -> dict[Path, list[Path]]:
             clips = groups.get(key, [])
             log(f"  anh: {len(clips)} clip POSE cua '{key or '?'}' -> {len(vs)} video x {n} anh")
             pool = _score_pool([(str(c), 0.0, _clip_dur(c), True) for c in clips])
-            best, used = [], set()
-            for x in pool:                              # frame tot nhat cua moi clip, xep theo diem
-                if x[0]["clip"] not in used:
-                    best.append(x)
-                    used.add(x[0]["clip"])
+            need = n * len(vs)
+            best = _distinct(pool, need)                # 1 frame/clip, bo trung tu the
+            best = _ai_rerank(best[: need + 6]) + best[need + 6:]
             vs = sorted(vs, key=lambda p: p.name)
             for k, v in enumerate(vs):                  # chia vong tron: moi ban clip khac nhau
                 mine = best[k::len(vs)][:n]
@@ -300,12 +394,8 @@ def make_photos(vids: list[Path], inp: Path, n: int) -> dict[Path, list[Path]]:
                 seen.add(key)
                 segs.append((c["source"], float(c["start"]), float(c["end"]), False))
         pool = _score_pool(segs)
-        picked, used = [], set()
-        for x in pool:
-            if x[0]["clip"] not in used:
-                picked.append(x)
-                used.add(x[0]["clip"])
-        picked = picked[:n]
+        picked = _distinct(pool, n)
+        picked = (_ai_rerank(picked[: n + 4]) + picked[n + 4:])[:n]
         if len(picked) < n:
             picked += [x for x in pool if all(x is not y for y in picked)][: n - len(picked)]
         res[v] = _save_photos(picked, v.parent / "anh" / v.stem, v.stem) if picked else \
@@ -348,8 +438,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--labels", default="TAP,POSE")
     ap.add_argument("--min-seg", type=float, default=5)
     ap.add_argument("--batch", type=int, default=16)
-    ap.add_argument("--ai", choices=["none", "ollama"], default="none",
-                    help="none = cham diem bang chi so hinh anh (nhanh); ollama = AI xem hinh tren CPU (rat cham)")
+    ap.add_argument("--ai", choices=["none", "anh", "ollama"], default="anh",
+                    help="none = khong AI (nhanh nhat); anh = AI local chi loc ANH thumbnail (+~10-15 ph);"
+                         " ollama = AI cham ca canh video + loc anh (rat cham tren CPU)")
     ap.add_argument("--fx", action="store_true", help="bat punch zoom + sound effect")
     ap.add_argument("--target-duration", type=float, default=0, help="giay; 0 = theo settings.yaml")
     ap.add_argument("--videos", type=int, default=3, help="so video ra tu MOI file goc (clip khac nhau)")
@@ -369,6 +460,27 @@ def main(argv: list[str] | None = None) -> int:
     raw_dir, inp, mus = work / "raw", work / "input", work / "music"
     for d in (inp, mus, out):
         d.mkdir(parents=True, exist_ok=True)
+
+    ai_box: dict = {}
+    ai_thread = None
+    if args.ai != "none" and args.images > 0 or args.ai == "ollama":
+        import threading
+
+        def _prep_ai():                                 # cai Ollama + tai model SONG SONG voi buoc cat
+            sys.path.insert(0, str(ROOT))
+            from src.config import load_config as _lc
+            from src.environment import OllamaServer as _OS, install_ollama as _io
+            mc = _lc(None, {})["model"]
+            ok = False
+            if _io():
+                srv = _OS(mc["host"], None, work / "ollama_serve.log")
+                ok = srv.start() and srv.pull(mc["name"])
+                if ok:
+                    ai_box["gpu"] = srv.warmup_and_check_gpu(mc["name"])
+            ai_box.update(ok=ok, host=mc["host"], name=mc["name"])
+        ai_thread = threading.Thread(target=_prep_ai, daemon=True)
+        ai_thread.start()
+        log("(dang cai Ollama + tai model AI chay nen)")
 
     log("== Tai video ==")
     raws = [p for p in download(args.link, raw_dir) if p.suffix.lower() in VEXT]
@@ -424,15 +536,15 @@ def main(argv: list[str] | None = None) -> int:
     rep = check_environment(cfg["temp_folder"])
     log(rep.summary())
     prof = performance_profile(rep, cfg)
-    if args.ai == "none":
+    if args.ai != "ollama":
         cfg["model"]["provider"] = "none"
-    elif install_ollama():
-        srv = OllamaServer(cfg["model"]["host"], None, work / "ollama_serve.log")
-        if srv.start() and srv.pull(cfg["model"]["name"]):
-            LOG.info("Ollama: %s", srv.warmup_and_check_gpu(cfg["model"]["name"]))
+    elif ai_thread is not None:
+        log("Doi Ollama san sang (AI cham canh) ...")
+        ai_thread.join()
+        LOG.info("Ollama: %s", ai_box)
     log("== Edit video ==")
     pipe = Pipeline(cfg, prof)
-    if args.ai == "none":
+    if args.ai != "ollama":
         pipe.client = None
     try:
         res = pipe.run()
@@ -442,6 +554,16 @@ def main(argv: list[str] | None = None) -> int:
     summary = res.get("summary", {})
     log(json.dumps(summary, ensure_ascii=False, default=str))
     log(f"== Xong: {len(vids)} video -> {out}")
+    global AI_CLIENT
+    if ai_thread is not None and vids and args.images > 0:
+        t0 = time.time()
+        ai_thread.join()
+        if ai_box.get("ok"):
+            from src.ai_analyzer import OllamaClient
+            AI_CLIENT = OllamaClient(ai_box["host"], ai_box["name"], timeout=300, max_tokens=200)
+            log(f"== AI loc anh: {ai_box['name']} (doi {time.time() - t0:.0f}s) ==")
+        else:
+            log("!! Ollama khong san sang -> chi loc anh bang luat")
     photos = make_photos(vids, inp, args.images)
     nimg = sum(len(x) for x in photos.values())
     for v in vids:
