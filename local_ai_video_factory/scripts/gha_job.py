@@ -177,6 +177,10 @@ def _score_pool(segs: list[tuple[str, float, float, bool]]) -> list[tuple[dict, 
     for ci, (src, a, b, is_pose) in enumerate(segs):
         frames, fps = _read_range(src, a, b)
         ranked, _m = pp.rank(pp.measure_frames(frames, fps), len(frames), muc="bat_ky")
+        for r in ranked:                                # uu tien tay sau dau ngay trong doan
+            r["arms_up"] = _arms_up(r.get("kp"))
+            r["total"] *= ARMS_BOOST[r["arms_up"]]
+        ranked.sort(key=lambda r: -r["total"])
         for r in pp.select(ranked, 3, 0.5):
             r["clip"], r["pose"] = ci, is_pose
             r["kpn"], r["hand_face"] = _pose_shape(r.pop("kp", None))
@@ -199,7 +203,9 @@ def _score_pool(segs: list[tuple[str, float, float, bool]]) -> list[tuple[dict, 
              + 0.10 * r["frame"] + 0.05 * r["expo"])
         if r["face"] < 0.5:
             g *= 0.5                                    # quay lung / khong thay mat
-        if not (r.get("vai_khuyu") and r.get("dung") and r.get("du_to")):
+        up = r.get("arms_up", 0)
+        g *= ARMS_BOOST[up]                             # tay sau dau / gong tay -> uu tien
+        if not (r.get("vai_khuyu") and (r.get("dung") or up) and r.get("du_to")):
             g *= 0.7                                    # nguoi nam / ngoi / qua nho / mat vai
         if b < 0.3:
             g *= 0.6                                    # dang chuyen dong manh -> de nhoe
@@ -213,6 +219,29 @@ def _score_pool(segs: list[tuple[str, float, float, bool]]) -> list[tuple[dict, 
 
 
 POSE_DUP = 0.12          # do lech tu the (chuan hoa theo vai) < nguong -> coi la TRUNG tu the
+
+
+ARMS_BOOST = {0: 1.0, 1: 1.3, 2: 1.6}   # so tay gio cao (khuyu tren vai) -> he so uu tien
+
+
+def _arms_up(kp) -> int:
+    """So tay dang GIO CAO kieu tay sau dau / gong bap tay: khuyu cao hon vai va co tay
+    cao hon vai (co tay khuat sau dau thi chi can khuyu). Do tren anh mau: tay sau dau
+    khuyu -0.17..-0.63 be rong vai, pose thuong +0.10 tro len."""
+    import numpy as np
+    if kp is None or kp[5, 2] < 0.5 or kp[6, 2] < 0.5:
+        return 0
+    sw = max(float(np.linalg.norm(kp[5, :2] - kp[6, :2])), 1.0)
+    n = 0
+    for w, e, sh in ((9, 7, 5), (10, 8, 6)):
+        if kp[e, 2] < 0.5:
+            continue
+        ey = (kp[e, 1] - kp[sh, 1]) / sw
+        if kp[w, 2] >= 0.5:
+            n += ey < -0.05 and (kp[w, 1] - kp[sh, 1]) / sw < -0.3
+        else:
+            n += ey < -0.2
+    return int(n)
 
 
 def _pose_shape(kp):
@@ -265,7 +294,7 @@ AI_PROMPT = (
     "This is a frame from a fitness / physique video. Judge it as a THUMBNAIL photo for TikTok/YouTube.\n"
     "Good thumbnail: the person is sharp (no motion blur), face clearly visible and looks good "
     "(eyes open, not mid-word or grimacing), hands NOT covering the face or mouth, a strong flattering "
-    "pose that shows the physique, person well framed (not cut off awkwardly).\n"
+    "pose that shows the physique (BEST: hands behind the head or flexing biceps with elbows raised), person well framed (not cut off awkwardly).\n"
     "Return JSON: score 0-10 (10 = perfect thumbnail), and true/false flags."
 )
 AI_SCHEMA = {"type": "object", "properties": {
