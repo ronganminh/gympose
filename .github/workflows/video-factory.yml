@@ -121,7 +121,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.ollama/models
-          key: ollama-${{ steps.aimodel.outputs.name }}
+          key: ollama-docker-${{ steps.aimodel.outputs.name }}
 
       - name: Bat Ollama + tai model AI
         if: inputs.ai != 'none'
