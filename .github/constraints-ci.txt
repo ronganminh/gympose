@@ -1,0 +1,8 @@
+# Phien ban GHIM cho workflow video-factory. Khong de pip tu lay ban moi nhat:
+# 17/12/2026 ca 20 job chet (exit 143) ngay sau khi torch 2.16.0 len kho.
+# Doi ban moi: chay thu 1 video, xem dong "RAM" trong log co tang dan khong.
+torch==2.15.0
+torchvision==0.29.2
+ultralytics==8.4.240
+scikit-learn==1.7.2
+gdown==6.5.2

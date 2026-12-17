@@ -115,6 +115,16 @@ def extract_keypoints_from_video(path):
     return extract_keypoints_from_frames(frames), fps
 
 
+def _ram_note():
+    """' | RAM 1.2 GB, may con 9.8/15.6 GB' de thay ro ro ri bo nho trong log; '' neu thieu psutil."""
+    try:
+        import psutil
+        rss, vm = psutil.Process().memory_info().rss, psutil.virtual_memory()
+        return f" | RAM {rss / 2**30:.1f} GB, may con {vm.available / 2**30:.1f}/{vm.total / 2**30:.1f} GB"
+    except Exception:
+        return ""
+
+
 def extract_keypoints_streaming(path, batch=16, max_frames=None, log_every=2000):
     """Trich keypoint theo luong (KHONG giu toan bo frame trong RAM).
     Dung cho video dai. Tra (kp_seq (T,17,3), fps)."""
@@ -142,7 +152,7 @@ def extract_keypoints_streaming(path, batch=16, max_frames=None, log_every=2000)
         if len(buf) >= batch:
             _flush()
             if log_every and n % log_every < batch:
-                print(f"   ...{n} frame", flush=True)
+                print(f"   ...{n} frame{_ram_note()}", flush=True)
         if max_frames and n >= max_frames:
             break
     _flush()
