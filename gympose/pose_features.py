@@ -115,6 +115,14 @@ def extract_keypoints_from_video(path):
     return extract_keypoints_from_frames(frames), fps
 
 
+def _rss_gb():
+    try:
+        import psutil
+        return psutil.Process().memory_info().rss / 2**30
+    except Exception:
+        return 0.0
+
+
 def _ram_note():
     """' | RAM 1.2 GB, may con 9.8/15.6 GB' de thay ro ro ri bo nho trong log; '' neu thieu psutil."""
     try:
@@ -127,11 +135,25 @@ def _ram_note():
 
 def extract_keypoints_streaming(path, batch=16, max_frames=None, log_every=2000):
     """Trich keypoint theo luong (KHONG giu toan bo frame trong RAM).
-    Dung cho video dai. Tra (kp_seq (T,17,3), fps)."""
+    Dung cho video dai. Tra (kp_seq (T,17,3), fps).
+    Dat bien moi truong GYMPOSE_RAM_LIMIT_GB de chay o tien trinh con co tran RAM (CI)."""
+    limit = float(os.environ.get("GYMPOSE_RAM_LIMIT_GB") or 0)
+    if limit > 0:
+        from .kp_worker import extract_guarded
+        return extract_guarded(path, batch, max_frames, log_every, limit)
+    kp, fps, _done = _stream(path, batch, max_frames, log_every)
+    return kp, fps
+
+
+def _stream(path, batch, max_frames, log_every, start=0, ram_limit_gb=0.0):
+    """Doc tu frame `start`. Tra (kp, fps, done); done=False khi dung som vi RAM vuot tran."""
     model = get_model()
     cap = cv2.VideoCapture(str(path))
     fps = cap.get(cv2.CAP_PROP_FPS) or 24.0
     seq, buf, n = [], [], 0
+    while n < start and cap.grab():             # bo qua phan da xu ly
+        n += 1
+    done = True
 
     def _flush():
         if not buf:
@@ -153,11 +175,14 @@ def extract_keypoints_streaming(path, batch=16, max_frames=None, log_every=2000)
             _flush()
             if log_every and n % log_every < batch:
                 print(f"   ...{n} frame{_ram_note()}", flush=True)
+            if ram_limit_gb and n - start >= 1000 and _rss_gb() > ram_limit_gb:
+                done = bool(max_frames and n >= max_frames)
+                break
         if max_frames and n >= max_frames:
             break
     _flush()
     cap.release()
-    return (np.asarray(seq, np.float32) if seq else np.zeros((0, 17, 3), np.float32)), float(fps)
+    return (np.asarray(seq, np.float32) if seq else np.zeros((0, 17, 3), np.float32)), float(fps), done
 
 
 # ----------------------------------------------------------------------------

@@ -1,0 +1,28 @@
+name: build-image
+
+# Dong Docker image cho video-factory: day tag git "image-vN" -> ghcr.io/ronganminh/gympose:vN
+# Chi can khi doi thu vien (docker/). Sua code repo KHONG can dong lai.
+on:
+  push:
+    tags: ["image-v*"]
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build + push
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          IMG="ghcr.io/${GITHUB_REPOSITORY,,}:${GITHUB_REF_NAME#image-}"
+          docker build -t "$IMG" docker
+          docker image inspect "$IMG" --format '{{.Size}}' | awk '{printf "Kich thuoc: %.2f GB\n", $1/1e9}'
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push -q "$IMG"
+          echo "Image: \`$IMG\`" >> "$GITHUB_STEP_SUMMARY"
