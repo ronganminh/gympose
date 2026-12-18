@@ -135,16 +135,25 @@ def extract(raws: list[Path], work: Path, labels: list[str], min_seg: float, bat
     n = 0
     for p in raws:
         seg = seg_out / f"segments_{p.stem}"
+        try:
+            tl = json.loads((seg / "timeline.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            tl = []
         for lab in labels:
             for c in sorted((seg / lab).glob("*.mp4")):
                 shutil.move(str(c), inp / c.name)       # ten clip da co ten video + so doan
                 CLIP_LABEL[c.name] = lab
+                m = re.search(r"__(\d{3})_\d+-\d+s_conf", c.name)
+                if m and int(m.group(1)) < len(tl):     # clip cat tu giay start_sec cua video goc
+                    CLIP_SRC[c.name] = (str(p), float(tl[int(m.group(1))]["start_sec"]))
                 n += 1
     shutil.rmtree(stage, ignore_errors=True)
     return n
 
 
 CLIP_LABEL: dict[str, str] = {}      # ten clip -> nhan gympose (POSE/TAP), de chon anh tu clip POSE
+CLIP_SRC: dict[str, tuple[str, float]] = {}   # ten clip -> (video goc, giay bat dau) -> doc frame goc lam anh
+COVER: dict[str, dict] = {}          # ten video thanh pham -> anh so 1 (clip, giay) -> dua len dau video
 
 
 def _read_range(src: str, start: float, end: float, max_frames: int = 60):
@@ -183,6 +192,10 @@ def _score_pool(segs: list[tuple[str, float, float, bool]]) -> list[tuple[dict, 
         ranked.sort(key=lambda r: -r["total"])
         for r in pp.select(ranked, 3, 0.5):
             r["clip"], r["pose"] = ci, is_pose
+            r["src"], r["t"] = src, a + r["idx"] / fps  # giay cua frame trong clip
+            kp = r.get("kp")
+            if kp is not None and kp[5, 2] >= 0.5 and kp[6, 2] >= 0.5 and frames[r["idx"]].shape[1]:
+                r["subject_x"] = float((kp[5, 0] + kp[6, 0]) / 2 / frames[r["idx"]].shape[1])
             r["kpn"], r["hand_face"] = _pose_shape(r.pop("kp", None))
             pool.append((r, frames[r["idx"]]))
         del frames
@@ -335,20 +348,93 @@ def _ai_rerank(cands):
     return sorted(cands, key=lambda x: (x[0]["ai_bad"], -x[0]["g2"]))
 
 
+def _burst(r: dict, img):
+    """Frame da chon + 4 frame lien ke, doc tu VIDEO GOC (chua bi nen lai khi cat clip) neu con.
+    Frame goc khong khop anh da chon (tua lech) -> doc tu clip."""
+    from src import photo_enhance as pe
+    src, t = r.get("src"), r.get("t")
+    if not src or t is None:
+        return img, [], "anh da chon"
+    raw = CLIP_SRC.get(Path(src).name)
+    if raw and Path(raw[0]).exists():
+        c, others = pe.read_burst(raw[0], raw[1] + t, 2)
+        if c is not None and c.shape == img.shape and pe.same_frame(c, img):
+            return c, others, "video goc"
+    c, others = pe.read_burst(src, t, 2)
+    if c is not None and c.shape == img.shape and pe.same_frame(c, img):
+        return c, others, "clip"
+    return img, [], "anh da chon"
+
+
 def _save_photos(picked, dest: Path, stem: str) -> list[Path]:
+    """Luu anh: ghep 5 frame + khu nhieu + Real-ESRGAN (anh nho) + tuong phan/mau/net nhe.
+    Loi bat ky buoc nao -> cach cu (phong to + lam net)."""
     import cv2
     from gympose import pick_photos as pp
     dest.mkdir(parents=True, exist_ok=True)
     got = []
-    for i, (_r, img) in enumerate(picked, 1):
+    for i, (r, img) in enumerate(picked, 1):
         h, w = img.shape[:2]
         tw, th = (1920, 1080) if w > h else (1080, 1920)
-        if max(w, h) >= max(tw, th):
-            tw = th = 0                                 # du lon -> giu nguyen co, chi lam net
         jpg = dest / f"{stem}_{i:02d}.jpg"
-        cv2.imwrite(str(jpg), pp.enhance(img, tw, th, sharpen=0.5), [cv2.IMWRITE_JPEG_QUALITY, 95])
+        try:
+            from src import photo_enhance as pe
+            c, others, where = _burst(r, img)
+            out, info = pe.enhance(c, others, tw, th)
+            info["nguon"] = where
+            pe.write_jpg(jpg, out)
+            log(f"    {jpg.name}: {info}")
+        except Exception as e:                          # noqa: BLE001
+            log(f"    {jpg.name}: lam net loi ({e}) -> cach cu")
+            if max(w, h) >= max(tw, th):
+                tw = th = 0                             # du lon -> giu nguyen co, chi lam net
+            cv2.imwrite(str(jpg), pp.enhance(img, tw, th, sharpen=0.5), [cv2.IMWRITE_JPEG_QUALITY, 95])
         got.append(jpg)
+        if i == 1 and r.get("src") and r.get("t") is not None:
+            COVER[stem] = {"clip": r["src"], "t": float(r["t"]), "subject_x": r.get("subject_x")}
     return got
+
+
+def add_covers(vids: list[Path], cfg, work: Path) -> int:
+    """Render lai moi video voi doan chua anh so 1 o DAU (frame dau = anh bia Instagram).
+    Loi / QC khong dat -> giu video cu. Tra so video da doi."""
+    from src import fx_rerender
+    from src.cover_intro import add_cover
+    from src.utils import ffprobe
+    done = 0
+    for v in vids:
+        cv = COVER.get(v.stem)
+        pj = v.with_suffix(".plan.json")
+        if not cv or not pj.exists():
+            continue
+        t0 = time.time()
+        try:
+            plan = json.loads(pj.read_text(encoding="utf-8"))
+            mi = ffprobe(cv["clip"])
+            raw = Path(cv["clip"]).name.split("__")[0]
+            tpl = next((c for c in plan["clips"] if Path(c["source"]).name.split("__")[0] == raw), None)
+            new, note = add_cover(plan, cv["clip"], cv["t"], mi.duration, mi.has_audio, cv.get("subject_x"), tpl)
+            from src import edit_planner
+            durs = edit_planner.source_durations_from([c["source"] for c in new["clips"]])
+            if edit_planner.validate_plan(new, durs):
+                new, _ = edit_planner.finalize_plan(new, durs)
+            tmp_plan = work / "cover" / pj.name
+            tmp_plan.parent.mkdir(parents=True, exist_ok=True)
+            tmp_plan.write_text(json.dumps(new, ensure_ascii=False, indent=2), encoding="utf-8")
+            rr = fx_rerender.rerender(tmp_plan, cfg, work / "cover_out", work / "cover_tmp", suffix="")
+            qc = rr.get("qc") or {}
+            if not rr.get("ok") or not qc.get("ok"):
+                log(f"  anh bia {v.name}: KHONG doi ({rr.get('error') or qc.get('problems')})")
+                continue
+            out = Path(rr["out"])
+            shutil.copyfile(out, v)                     # ghi de (work va out co the khac o dia)
+            shutil.copyfile(out.with_name(out.stem + ".plan.json"), pj)
+            out.unlink()
+            done += 1
+            log(f"  anh bia {v.name}: doan mo dau {note}, render {time.time() - t0:.0f}s")
+        except Exception as e:                          # noqa: BLE001
+            log(f"  anh bia {v.name}: loi ({type(e).__name__}: {e}) -> giu video cu")
+    return done
 
 
 def _clip_dur(p: Path) -> float:
@@ -475,6 +561,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--videos", type=int, default=3, help="so video ra tu MOI file goc (clip khac nhau)")
     ap.add_argument("--images", type=int, default=2, help="so anh chup tu MOI video thanh pham (0 = khong)")
     ap.add_argument("--keep-clips", action="store_true", help="chep ca clip da cat vao ket qua")
+    ap.add_argument("--no-cover", action="store_true",
+                    help="khong dua doan chua anh so 1 len dau video (mac dinh co: anh bia Instagram)")
     args = ap.parse_args(argv)
     if args.expand is not None:
         items = expand_links(args.expand)
@@ -537,7 +625,7 @@ def main(argv: list[str] | None = None) -> int:
                 shutil.move(str(p), inp / p.name)
         if args.keep_clips:
             shutil.copytree(inp, out / "clips", dirs_exist_ok=True)
-    shutil.rmtree(raw_dir, ignore_errors=True)
+    # video goc giu lai toi khi xong anh: anh doc frame goc (chua bi nen lai khi cat clip)
 
     from src.config import load_config
     from src.environment import OllamaServer, check_environment, install_ollama, performance_profile
@@ -594,6 +682,10 @@ def main(argv: list[str] | None = None) -> int:
         else:
             log("!! Ollama khong san sang -> chi loc anh bang luat")
     photos = make_photos(vids, inp, args.images)
+    if vids and COVER and not args.no_cover:
+        log("== Dua doan anh bia len dau video ==")
+        log(f"  {add_covers(vids, cfg, work)}/{len(vids)} video da doi")
+    shutil.rmtree(raw_dir, ignore_errors=True)
     nimg = sum(len(x) for x in photos.values())
     for v in vids:
         log(f"  {v.name}  {v.stat().st_size / 1e6:.1f} MB, {len(photos.get(v, []))} anh")

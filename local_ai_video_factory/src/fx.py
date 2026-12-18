@@ -58,6 +58,9 @@ def punch_times(clips: list[dict], beats: list[float] | None, e) -> list[list[fl
     starts, _ = clip_starts(clips)
     out = []
     for i, c in enumerate(clips):
+        if c.get("cover"):                      # doan anh bia: frame dau phai khop anh -> khong punch
+            out.append([])
+            continue
         D = float(c["duration"])
         hits = [_cut_local(c, i)] if on_cut else []
         if beats and every > 0:
