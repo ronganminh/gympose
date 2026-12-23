@@ -1,7 +1,7 @@
 """Tai video thanh pham tu GitHub Actions (artifact) -> giai nen lay .mp4 + anh -> xoa zip.
 
 Moi lan tai dua vao thu muc theo NGAY TAI:  <out>/2026-12-10/video.mp4
-                                             <out>/2026-12-10/anh/<ten video>/<ten video>_01.jpg
+                                             <out>/2026-12-10/anh/<ten video>_01.jpg
 
   python tai_video.py                         # tai TAT CA lan chay moi chua tai (nho trong .da_tai.json)
   python tai_video.py 48540350954             # 1 hoac nhieu run id
@@ -160,9 +160,8 @@ def download_run(repo: str, rid: str, out: Path, day: Path, state: dict, keep_pl
                         continue
                     if "clips" in rel.parts[:-1]:
                         dst = unique(day / "clips" / name)
-                    elif is_img:                           # anh/<ten video>/<ten video>_01.jpg
-                        sub = rel.parent.name if rel.parent.name not in ("", "anh") else "khac"
-                        dst = unique(day / "anh" / sub / name)
+                    elif is_img:                           # anh/<ten video>_01.jpg (khong thu muc con)
+                        dst = unique(day / "anh" / name)
                     else:
                         dst = unique(day / name)
                     dst.parent.mkdir(parents=True, exist_ok=True)
