@@ -25,29 +25,39 @@ ESRGAN_SHA256 = "8dc7edb9ac80ccdc30c3a5dca6616509367f05fbc184ad95b731f05bece9629
 
 
 # ------------------------------------------------------------------ 1. doc + ghep nhieu frame
-def read_burst(src: str, t: float, radius: int = 2) -> tuple[np.ndarray | None, list[np.ndarray]]:
-    """Frame tai giay t cua video + toi da `radius` frame moi ben. -> (frame_giua, cac_frame_ben).
-
-    Tua bang FFmpeg theo THOI GIAN (-ss truoc -i, giai ma chinh xac) - giong het cach gympose cat clip.
-    Khong dung cv2 CAP_PROP_POS_FRAMES: video livestream thuong co fps thay doi -> tua lech frame."""
-    import subprocess
+def video_info(src: str) -> tuple[int, int, float]:
     cap = cv2.VideoCapture(str(src))
     if not cap.isOpened():
-        return None, []
-    fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
+        return 0, 0, 25.0
     w, h = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    fps = cap.get(cv2.CAP_PROP_FPS) or 25.0
     cap.release()
+    return w, h, fps
+
+
+def read_frames(src: str, t0: float, n: int, size: tuple[int, int] | None = None) -> list[np.ndarray]:
+    """n frame lien tiep bat dau tu giay t0. Tua bang FFmpeg theo THOI GIAN (-ss truoc -i, giai ma chinh
+    xac) - giong het cach gympose cat clip. Khong dung cv2 CAP_PROP_POS_FRAMES: video livestream thuong co
+    fps thay doi -> tua lech frame."""
+    import subprocess
+    w, h = size or video_info(src)[:2]
     if w <= 0 or h <= 0:
-        return None, []
+        return []
+    r = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{max(0.0, t0):.3f}", "-i", str(src), "-frames:v", str(n),
+                        "-an", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True, timeout=180)
+    k = len(r.stdout) // (w * h * 3)
+    return list(np.frombuffer(r.stdout[: k * w * h * 3], np.uint8).reshape(k, h, w, 3).copy()) if k else []
+
+
+def read_burst(src: str, t: float, radius: int = 2) -> tuple[np.ndarray | None, list[np.ndarray]]:
+    """Frame tai giay t cua video + toi da `radius` frame moi ben. -> (frame_giua, cac_frame_ben)."""
+    w, h, fps = video_info(src)
     t0 = max(0.0, t - radius / fps)
     k = int(round((t - t0) * fps))
-    r = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t0:.3f}", "-i", str(src), "-frames:v", str(k + radius + 1),
-                        "-an", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True, timeout=120)
-    n = len(r.stdout) // (w * h * 3)
-    if n == 0:
+    frames = read_frames(src, t0, k + radius + 1, (w, h))
+    if not frames:
         return None, []
-    frames = list(np.frombuffer(r.stdout[: n * w * h * 3], np.uint8).reshape(n, h, w, 3).copy())
-    k = min(k, n - 1)
+    k = min(k, len(frames) - 1)
     return frames[k], frames[:k] + frames[k + 1:]
 
 

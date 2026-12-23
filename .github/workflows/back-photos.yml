@@ -1,0 +1,99 @@
+name: back-photos
+
+# CHI xuat ANH POSE LUNG (quay lung, dung, khoe co lung) tu video live tap gym. Khong cat clip, khong edit video.
+#
+#  - Dau vao giong video-factory: link Drive file / thu muc, MOI VIDEO = 1 JOB chay song song.
+#  - Quet ca video 2 frame/giay bang YOLO pose -> chon khoanh khac quay lung dep + net nhat
+#    -> lam net (ghep 5 frame, khu nhieu, Real-ESRGAN). Script: local_ai_video_factory/scripts/back_photos.py
+#  - Ket qua: artifact anh-lung-<so job>/anh_lung/<ten video>_lung_01.jpg ...
+#  - Video khong co pose lung -> job van xanh, co canh bao vang.
+#  - LUU Y: repo public -> log + artifact ai co tai khoan GitHub cung xem/tai duoc.
+
+on:
+  workflow_dispatch:
+    inputs:
+      links:
+        description: "Link Drive (file / thu muc), cach nhau bang dau cach, dau phay hoac xuong dong. Moi video = 1 job"
+        required: true
+      images:
+        description: "Toi da so anh pose lung cho MOI video"
+        default: "10"
+      retention_days:
+        description: "So ngay giu artifact (1-90)"
+        default: "7"
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  setup:
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.set.outputs.matrix }}
+      count: ${{ steps.set.outputs.count }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -q -c .github/constraints-ci.txt gdown
+      - id: set
+        env:
+          LINKS: ${{ inputs.links }}
+        run: |
+          python local_ai_video_factory/scripts/gha_job.py --expand "$LINKS" > matrix.json
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          d = json.load(open("matrix.json", encoding="utf-8"))
+          print("matrix=" + json.dumps(d, ensure_ascii=False))
+          print(f"count={len(d['job'])}")
+          PY
+          python - <<'PY' >> "$GITHUB_STEP_SUMMARY"
+          import json
+          d = json.load(open("matrix.json", encoding="utf-8"))
+          print(f"### {len(d['job'])} video -> {len(d['job'])} job\n")
+          for j in d["job"]:
+              print(f"- {j['i']}: {j['name'] or j['link']}")
+          PY
+
+  photos:
+    needs: setup
+    if: needs.setup.outputs.count != '0'
+    name: lung ${{ matrix.job.i }} ${{ matrix.job.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    container:
+      image: ghcr.io/ronganminh/gympose:v1
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix: ${{ fromJson(needs.setup.outputs.matrix) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Tai + tim pose lung + lam net
+        env:
+          LINK: ${{ matrix.job.link }}
+          JOB_INDEX: ${{ matrix.job.i }}
+          NIMG: ${{ inputs.images }}
+          GDRIVE_COOKIES: ${{ secrets.GDRIVE_COOKIES }}   # Drive chan tai an danh -> tai bang cookie (tuy chon)
+        run: |
+          python -u local_ai_video_factory/scripts/back_photos.py --link "$LINK" \
+            --out "out/job-$JOB_INDEX" --work work --images "${NIMG:-10}"
+
+      - name: Luu ket qua (artifact)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: anh-lung-${{ matrix.job.i }}
+          path: out/job-${{ matrix.job.i }}
+          retention-days: ${{ inputs.retention_days }}
+          if-no-files-found: warn
+          compression-level: 0
