@@ -36,6 +36,19 @@ def drive_id(link: str) -> str | None:
     return link if re.fullmatch(r"[A-Za-z0-9_-]{20,}", link) else None
 
 
+def _cookie_file() -> str | None:
+    """Cookie Drive (dinh dang Netscape) tu bien moi truong GDRIVE_COOKIES -> file tam (khong in ra log)."""
+    txt = os.environ.get("GDRIVE_COOKIES", "").strip()
+    if not txt:
+        return None
+    p = Path.home() / ".cache" / "gdown" / "cookies_ci.txt"
+    if not p.exists():
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(txt + "\n", encoding="utf-8")
+        os.chmod(p, 0o600)
+    return str(p)
+
+
 def _call(fn, **kw):
     """Goi ham gdown chi voi tham so ban dang cai ho tro (gdown 4/5/6 khac nhau: remaining_ok, ...)."""
     import inspect
@@ -60,22 +73,30 @@ def download(link: str, dest: Path) -> list[Path]:
         if not fid:
             raise SystemExit(f"Khong nhan ra link Drive: {link}")
         is_folder = "/folders/" in link
-        for i in range(1, 4):
+        ck = _cookie_file()
+        use_ck = False                                  # tai an danh truoc; Drive chan -> dung cookie dang nhap
+        for i in range(1, 6):
+            kw = dict(use_cookies=use_ck, cookies_file=ck if use_ck else None)
             try:
                 if is_folder:
-                    got = _call(gdown.download_folder, id=fid, output=str(dest), quiet=False, use_cookies=False,
-                                remaining_ok=True, resume=True)
+                    got = _call(gdown.download_folder, id=fid, output=str(dest), quiet=False,
+                                remaining_ok=True, resume=True, **kw)
                 else:
-                    got = _call(gdown.download, id=fid, output=str(dest) + os.sep, quiet=False, use_cookies=False,
-                                resume=True)
+                    got = _call(gdown.download, id=fid, output=str(dest) + os.sep, quiet=False, resume=True, **kw)
                 if not got:
                     raise RuntimeError("gdown khong tai duoc file nao")
                 break
             except Exception as e:  # noqa: BLE001
-                log(f"gdown loi lan {i}: {type(e).__name__}: {e}")
-                if i == 3:
-                    raise SystemExit("Tai that bai - link phai de quyen 'Bat ky ai co duong lien ket'") from e
-                time.sleep(10 * i)
+                quota = "Too many users" in str(e)
+                log(f"gdown loi lan {i}{' (cookie)' if use_ck else ''}: {type(e).__name__}: {str(e)[:160]}")
+                if quota and ck and not use_ck:
+                    log("  Drive chan tai an danh -> tai bang cookie dang nhap (secret GDRIVE_COOKIES)")
+                    use_ck = True
+                    continue
+                if i == 5:
+                    raise SystemExit("Tai that bai - link phai de quyen 'Bat ky ai co duong lien ket'"
+                                     + ("" if ck else " (Drive chan: them secret GDRIVE_COOKIES)")) from e
+                time.sleep(60 * i if quota else 10 * i)
     return sorted(x for x in dest.rglob("*") if x.is_file())
 
 

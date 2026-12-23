@@ -148,6 +148,7 @@ jobs:
           NVID: ${{ inputs.videos }}
           NIMG: ${{ inputs.images }}
           GYMPOSE_RAM_LIMIT_GB: "4"          # RAM phinh -> tu khoi dong lai bo nhan dien
+          GDRIVE_COOKIES: ${{ secrets.GDRIVE_COOKIES }}   # Drive chan tai an danh -> tai bang cookie (tuy chon)
         run: |
           args=(--link "$LINK" --music-link "$MUSIC" --out "out/job-$JOB_INDEX" --work work
                 --ai "$AI" --target-duration "${DUR:-0}" --videos "${NVID:-3}" --images "${NIMG:-2}")
