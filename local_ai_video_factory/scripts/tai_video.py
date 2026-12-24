@@ -1,7 +1,11 @@
 """Tai video thanh pham tu GitHub Actions (artifact) -> giai nen lay .mp4 + anh -> xoa zip.
 
 Moi lan tai dua vao thu muc theo NGAY TAI:  <out>/2026-12-10/video.mp4
+                                             <out>/2026-12-10/video_caption.txt   (neu job co viet caption)
                                              <out>/2026-12-10/anh/<ten video>_01.jpg
+Caption GOM CHUNG (cong don moi lan tai, khong trung video):
+    <out>/caption_tat_ca.csv  (mo bang Excel)  +  <out>/caption_tat_ca.json
+    <out>/<ngay>/caption.csv  (chi video tai hom do)
 
   python tai_video.py                         # tai TAT CA lan chay moi chua tai (nho trong .da_tai.json)
   python tai_video.py 48540350954             # 1 hoac nhieu run id
@@ -14,6 +18,7 @@ Can GitHub CLI (gh) da dang nhap:  winget install GitHub.cli  roi  gh auth login
 from __future__ import annotations
 
 import argparse
+import csv
 import datetime
 import os
 import json
@@ -119,8 +124,57 @@ def unique(path: Path) -> Path:
     return path.with_name(f"{path.stem}_{i}{path.suffix}")
 
 
+PLAT = (("tiktok", "tiktok"), ("youtube_shorts", "youtube"), ("instagram_reels", "instagram"))
+CSV_COLS = (["ngay_tai", "run", "video", "can_sua", "loi"]
+            + [f"{k}_{f}" for _, k in PLAT for f in ("caption", "description", "hashtags")] + ["file_video"])
+
+
+def caption_row(js: dict, rid: str, day: Path, video_path: Path | None) -> dict:
+    """1 dong CSV tu <ten video>_caption.json cua job."""
+    cap = js.get("captions") or {}
+    row = {"ngay_tai": day.name, "run": rid, "video": js.get("video", ""),
+           "can_sua": "CO" if js.get("issues") else "", "loi": " | ".join(js.get("issues") or []),
+           "file_video": str(video_path or "")}
+    for p, k in PLAT:
+        x = cap.get(p) if isinstance(cap.get(p), dict) else {}
+        row[f"{k}_caption"] = str(x.get("caption") or "")
+        row[f"{k}_description"] = str(x.get("description") or "")
+        row[f"{k}_hashtags"] = " ".join(str(t) for t in (x.get("hashtags") or []))
+    return row
+
+
+def _write_csv(path: Path, rows: list[dict]) -> None:
+    with open(path, "w", encoding="utf-8-sig", newline="") as fh:       # utf-8-sig: Excel doc dung dau
+        w = csv.DictWriter(fh, fieldnames=CSV_COLS, extrasaction="ignore")
+        w.writeheader()
+        w.writerows(rows)
+
+
+def merge_captions(out: Path, day: Path, new_rows: list[dict]) -> int:
+    """Cong don vao <out>/caption_tat_ca.(csv|json) (trung ten video -> giu ban moi) + <day>/caption.csv."""
+    jf = out / "caption_tat_ca.json"
+    rows = json.loads(jf.read_text(encoding="utf-8")) if jf.exists() else []
+    by = {r.get("video"): r for r in rows}
+    for r in new_rows:
+        by[r["video"]] = r
+    rows = list(by.values())
+    jf.write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
+    try:
+        _write_csv(out / "caption_tat_ca.csv", rows)
+    except PermissionError:                                          # dang mo trong Excel
+        print("  !! caption_tat_ca.csv dang mo (Excel?) -> chua ghi duoc, dong file roi chay lai; .json da cap nhat")
+    today = [r for r in rows if r.get("ngay_tai") == day.name]
+    if today:
+        day.mkdir(parents=True, exist_ok=True)
+        try:
+            _write_csv(day / "caption.csv", today)
+        except PermissionError:
+            print(f"  !! {day / 'caption.csv'} dang mo -> chua ghi duoc")
+    return len(rows)
+
+
 def download_run(repo: str, rid: str, out: Path, day: Path, state: dict, keep_plan: bool,
-                 keep_img: bool, token: str) -> int:
+                 keep_img: bool, token: str, caps: list | None = None) -> int:
     arts = gh_json("api", f"repos/{repo}/actions/runs/{rid}/artifacts?per_page=100")["artifacts"]
     if not arts:
         print(f"Run {rid}: khong co artifact (chua xong / loi / chua co video)")
@@ -148,14 +202,20 @@ def download_run(repo: str, rid: str, out: Path, day: Path, state: dict, keep_pl
             print("  !! chua tai xong -> giu file .part, chay lai script se tai tiep")
             continue
         part.replace(zp)
-        got = []
+        got, cap_js, vid_dst = [], [], {}
         try:
             with zipfile.ZipFile(zp) as z:
                 for info in z.infolist():
                     rel = Path(info.filename.replace("\\", "/"))
                     name, low = rel.name, rel.name.lower()
+                    if low.endswith("_caption.json") and not info.is_dir():   # chi doc de gom CSV, khong luu
+                        try:
+                            cap_js.append(json.loads(z.read(info).decode("utf-8")))
+                        except ValueError:
+                            pass
+                        continue
                     is_img = low.endswith((".jpg", ".jpeg", ".png"))
-                    if info.is_dir() or not (low.endswith(".mp4") or (keep_img and is_img) or
+                    if info.is_dir() or not (low.endswith((".mp4", "_caption.txt")) or (keep_img and is_img) or
                                              (keep_plan and name.endswith(".plan.json"))):
                         continue
                     if "clips" in rel.parts[:-1]:
@@ -168,14 +228,19 @@ def download_run(repo: str, rid: str, out: Path, day: Path, state: dict, keep_pl
                     with z.open(info) as src, open(dst, "wb") as fh:
                         shutil.copyfileobj(src, fh, 1 << 20)
                     got.append(str(dst.relative_to(out)))
+                    if low.endswith(".mp4"):
+                        vid_dst[name] = dst
         except zipfile.BadZipFile:
             print("  !! file zip hong -> xoa, lan sau tai lai tu dau")
             zp.unlink(missing_ok=True)
             continue
         zp.unlink(missing_ok=True)                         # xoa zip sau khi giai nen
+        if caps is not None:
+            caps += [caption_row(js, rid, day, vid_dst.get(js.get("video", ""))) for js in cap_js]
         vids = [Path(g).name for g in got if g.lower().endswith(".mp4")]
         nimg = sum(g.lower().endswith((".jpg", ".jpeg", ".png")) for g in got)
-        print(f"     -> {len(vids)} video, {nimg} anh: " + ", ".join(vids))
+        ncap = sum(g.lower().endswith("_caption.txt") for g in got)
+        print(f"     -> {len(vids)} video, {nimg} anh" + (f", {ncap} caption" if ncap else "") + ": " + ", ".join(vids))
         state["artifacts"][aid] = {"run": rid, "name": a["name"], "files": got}
         n += len(vids)
     return n
@@ -220,15 +285,19 @@ def main(argv: list[str] | None = None) -> int:
 
     day = out / datetime.date.today().isoformat()      # thu muc theo ngay tai
     print(f"Luu vao: {day}")
-    total = 0
+    total, caps = 0, []
     for rid in ids:
         print(f"Run {rid}:")
         try:
-            total += download_run(args.repo, rid, out, day, state, args.plan, not args.no_anh, token)
+            total += download_run(args.repo, rid, out, day, state, args.plan, not args.no_anh, token, caps)
         except RuntimeError as e:
             print(f"  !! loi: {e}")
         state_file.write_text(json.dumps(state, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"\nXong: {total} video moi trong {day}")
+    if caps:
+        n = merge_captions(out, day, caps)
+        nfix = sum(bool(r["can_sua"]) for r in caps)
+        print(f"Caption: +{len(caps)} video ({nfix} can sua) -> {out / 'caption_tat_ca.csv'} (tong {n} video)")
     if args.open:
         target = day if day.exists() else out
         if hasattr(os, "startfile"):

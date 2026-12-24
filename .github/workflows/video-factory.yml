@@ -32,10 +32,10 @@ on:
         description: "Do dai video (giay), 0 = mac dinh 35s"
         default: "0"
       ai:
-        description: "AI local: anh = AI loc anh thumbnail (+~10-15 ph), none = khong AI (nhanh), ollama = AI cham ca canh video + anh (rat cham)"
+        description: "AI local: anh+caption = loc anh + viet caption (+~8-9 ph/video); caption = chi caption; anh = chi loc anh; none = khong AI (nhanh nhat); ollama = cham ca canh (rat cham)"
         type: choice
-        options: [anh, none, ollama]
-        default: anh
+        options: [anh+caption, caption, anh, none, ollama]
+        default: anh+caption
       images:
         description: "So anh thumbnail dep nhat cho MOI video thanh pham (0 = khong chup)"
         default: "2"
@@ -133,6 +133,8 @@ jobs:
           for i in $(seq 1 60); do curl -sf http://127.0.0.1:11434/api/version >/dev/null && break; sleep 1; done
           ollama --version
           ollama pull "$MODEL"
+          # viet caption: model chu rieng (src/captioner.py TEXT_MODEL), ~5 GB, ~20s
+          case "${{ inputs.ai }}" in *caption*) ollama pull qwen3:8b ;; esac
           ollama list
 
       - name: Tai + cat + edit

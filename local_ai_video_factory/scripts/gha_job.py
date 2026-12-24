@@ -574,9 +574,10 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--labels", default="TAP,POSE")
     ap.add_argument("--min-seg", type=float, default=5)
     ap.add_argument("--batch", type=int, default=16)
-    ap.add_argument("--ai", choices=["none", "anh", "ollama"], default="anh",
+    ap.add_argument("--ai", choices=["none", "anh", "caption", "anh+caption", "ollama"], default="anh",
                     help="none = khong AI (nhanh nhat); anh = AI local chi loc ANH thumbnail (+~10-15 ph);"
-                         " ollama = AI cham ca canh video + loc anh (rat cham tren CPU)")
+                         " caption = viet caption TikTok/Shorts/Reels cho moi video (+~8-9 ph/video);"
+                         " anh+caption = ca hai; ollama = AI cham ca canh video + loc anh (rat cham tren CPU)")
     ap.add_argument("--fx", action="store_true", help="bat punch zoom + sound effect")
     ap.add_argument("--target-duration", type=float, default=0, help="giay; 0 = theo settings.yaml")
     ap.add_argument("--videos", type=int, default=3, help="so video ra tu MOI file goc (clip khac nhau)")
@@ -599,9 +600,11 @@ def main(argv: list[str] | None = None) -> int:
     for d in (inp, mus, out):
         d.mkdir(parents=True, exist_ok=True)
 
+    photo_ai = args.ai in ("anh", "anh+caption", "ollama")
+    want_cap = "caption" in args.ai
     ai_box: dict = {}
     ai_thread = None
-    if args.ai != "none" and args.images > 0 or args.ai == "ollama":
+    if photo_ai and args.images > 0 or args.ai == "ollama" or want_cap:
         import threading
 
         def _prep_ai():                                 # cai Ollama + tai model SONG SONG voi buoc cat
@@ -615,6 +618,9 @@ def main(argv: list[str] | None = None) -> int:
                 ok = srv.start() and srv.pull(mc["name"])
                 if ok:
                     ai_box["gpu"] = srv.warmup_and_check_gpu(mc["name"])
+                if ok and want_cap:                     # model CHU viet caption (vd qwen3:8b ~5 GB, ~20s)
+                    from src.captioner import TEXT_MODEL as _tm
+                    ai_box["text_ok"] = srv.pull(_tm)
             ai_box.update(ok=ok, host=mc["host"], name=mc["name"])
         ai_thread = threading.Thread(target=_prep_ai, daemon=True)
         ai_thread.start()
@@ -693,7 +699,7 @@ def main(argv: list[str] | None = None) -> int:
     log(json.dumps(summary, ensure_ascii=False, default=str))
     log(f"== Xong: {len(vids)} video -> {out}")
     global AI_CLIENT
-    if ai_thread is not None and vids and args.images > 0:
+    if ai_thread is not None and vids and args.images > 0 and photo_ai:
         t0 = time.time()
         ai_thread.join()
         if ai_box.get("ok"):
@@ -707,15 +713,37 @@ def main(argv: list[str] | None = None) -> int:
         log("== Dua doan anh bia len dau video ==")
         log(f"  {add_covers(vids, cfg, work)}/{len(vids)} video da doi")
     shutil.rmtree(raw_dir, ignore_errors=True)
+    caps: dict = {}
+    if want_cap and vids:
+        t0 = time.time()
+        ai_thread.join()
+        if ai_box.get("ok") and ai_box.get("text_ok"):
+            from src.captioner import TEXT_MODEL, VISION_MODEL, caption_videos
+            log(f"== Viet caption: xem anh {VISION_MODEL} -> viet {TEXT_MODEL} (doi model {time.time() - t0:.0f}s) ==")
+            try:
+                caps = caption_videos(vids, ai_box["host"], log=log)
+            except Exception as e:  # noqa: BLE001 - caption hong KHONG lam hong job
+                log(f"!! caption loi: {e!r}")
+            nfix = sum(bool(r.get("issues")) for r in caps.values())
+            log(f"  {len(caps)}/{len(vids)} video co caption ({nfix} can sua) trong {time.time() - t0:.0f}s")
+            if len(caps) < len(vids):
+                print(f"::warning::Chi {len(caps)}/{len(vids)} video co caption", flush=True)
+        else:
+            print("::warning::Ollama / model caption khong san sang -> bo qua caption", flush=True)
     nimg = sum(len(x) for x in photos.values())
     for v in vids:
         log(f"  {v.name}  {v.stat().st_size / 1e6:.1f} MB, {len(photos.get(v, []))} anh")
     gs = os.environ.get("GITHUB_STEP_SUMMARY")
     if gs:
         with open(gs, "a", encoding="utf-8") as fh:
-            fh.write(f"### Job {os.environ.get('JOB_INDEX', '')}: {len(vids)} video, {nimg} anh\n\n")
+            fh.write(f"### Job {os.environ.get('JOB_INDEX', '')}: {len(vids)} video, {nimg} anh"
+                     + (f", {len(caps)} caption" if want_cap else "") + "\n\n")
             for v in vids:
                 fh.write(f"- `{v.name}` ({v.stat().st_size / 1e6:.1f} MB)\n")
+                c = (caps.get(v) or {}).get("captions") or {}
+                if c.get("tiktok"):
+                    fh.write(f"  - TikTok: {c['tiktok'].get('caption', '')}"
+                             + (" **(can sua)**" if caps[v].get("issues") else "") + "\n")
             fh.write("\n")
     return 0 if vids else 1
 
