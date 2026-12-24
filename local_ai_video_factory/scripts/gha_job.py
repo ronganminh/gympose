@@ -574,14 +574,14 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--labels", default="TAP,POSE")
     ap.add_argument("--min-seg", type=float, default=5)
     ap.add_argument("--batch", type=int, default=16)
-    ap.add_argument("--ai", choices=["none", "anh", "caption", "anh+caption", "ollama"], default="anh",
+    ap.add_argument("--ai", choices=["none", "anh", "caption", "anh+caption", "ollama"], default="caption",
                     help="none = khong AI (nhanh nhat); anh = AI local chi loc ANH thumbnail (+~10-15 ph);"
                          " caption = viet caption TikTok/Shorts/Reels cho moi video (+~8-9 ph/video);"
                          " anh+caption = ca hai; ollama = AI cham ca canh video + loc anh (rat cham tren CPU)")
     ap.add_argument("--fx", action="store_true", help="bat punch zoom + sound effect")
     ap.add_argument("--target-duration", type=float, default=0, help="giay; 0 = theo settings.yaml")
-    ap.add_argument("--videos", type=int, default=3, help="so video ra tu MOI file goc (clip khac nhau)")
-    ap.add_argument("--images", type=int, default=2, help="so anh chup tu MOI video thanh pham (0 = khong)")
+    ap.add_argument("--videos", type=int, default=1, help="so video ra tu MOI file goc (clip khac nhau)")
+    ap.add_argument("--images", type=int, default=3, help="so anh chup tu MOI video thanh pham (0 = khong)")
     ap.add_argument("--keep-clips", action="store_true", help="chep ca clip da cat vao ket qua")
     ap.add_argument("--no-cover", action="store_true",
                     help="khong dua doan chua anh so 1 len dau video (mac dinh co: anh bia Instagram)")

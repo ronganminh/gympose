@@ -23,7 +23,7 @@ on:
         default: true
       videos:
         description: "So video ra tu MOI file video goc (moi ban dung clip khac nhau)"
-        default: "3"
+        default: "1"
       fx:
         description: "Punch zoom + sound effect"
         type: boolean
@@ -34,11 +34,11 @@ on:
       ai:
         description: "AI local: anh+caption = loc anh + viet caption (+~8-9 ph/video); caption = chi caption; anh = chi loc anh; none = khong AI (nhanh nhat); ollama = cham ca canh (rat cham)"
         type: choice
-        options: [anh+caption, caption, anh, none, ollama]
-        default: anh+caption
+        options: [caption, anh+caption, anh, none, ollama]
+        default: caption
       images:
         description: "So anh thumbnail dep nhat cho MOI video thanh pham (0 = khong chup)"
-        default: "2"
+        default: "3"
       keep_clips:
         description: "Kem ca clip da cat vao artifact"
         type: boolean
@@ -153,7 +153,7 @@ jobs:
           GDRIVE_COOKIES: ${{ secrets.GDRIVE_COOKIES }}   # Drive chan tai an danh -> tai bang cookie (tuy chon)
         run: |
           args=(--link "$LINK" --music-link "$MUSIC" --out "out/job-$JOB_INDEX" --work work
-                --ai "$AI" --target-duration "${DUR:-0}" --videos "${NVID:-3}" --images "${NIMG:-2}")
+                --ai "$AI" --target-duration "${DUR:-0}" --videos "${NVID:-1}" --images "${NIMG:-3}")
           [ "$EXTRACT" = "true" ] || args+=(--no-extract)
           [ "$FX" = "true" ] && args+=(--fx)
           [ "$KEEP" = "true" ] && args+=(--keep-clips)
