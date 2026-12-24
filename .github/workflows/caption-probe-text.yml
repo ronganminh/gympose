@@ -1,0 +1,75 @@
+name: caption-probe-text
+
+# DO buoc VIET caption: dung lai phan tich anh cua 1 lan caption-probe, moi model chu = 1 job.
+# Co caption mau (config/caption_examples.json) + loc cau sao + kiem tra chi tiet bia + viet lai 1 lan.
+# Script: local_ai_video_factory/scripts/caption_probe_text.py
+
+on:
+  workflow_dispatch:
+    inputs:
+      probe_run:
+        description: "Run id caption-probe co artifact phan tich anh"
+        default: "51497423039"
+      models:
+        description: "Model chu Ollama (JSON list)"
+        default: '["qwen3-vl:4b-instruct","qwen3:8b","qwen3:14b"]'
+
+permissions:
+  contents: read
+  packages: read
+  actions: read
+
+jobs:
+  text:
+    name: viet ${{ matrix.model }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    container:
+      image: ghcr.io/ronganminh/gympose:v2
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+    strategy:
+      fail-fast: false
+      matrix:
+        model: ${{ fromJson(inputs.models) }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Lay phan tich anh
+        uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.probe_run }}
+          github-token: ${{ github.token }}
+          name: caption-probe
+          path: prev
+
+      - name: Bat Ollama + tai model
+        env:
+          MODEL: ${{ matrix.model }}
+        run: |
+          df -h / | tail -1; free -g | head -2
+          mkdir -p ~/.ollama/models
+          OLLAMA_MODELS=$HOME/.ollama/models nohup ollama serve > ollama_serve.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:11434/api/version >/dev/null && break; sleep 1; done
+          time ollama pull "$MODEL"
+          ollama list
+
+      - name: Viet caption
+        env:
+          MODEL: ${{ matrix.model }}
+        run: |
+          python -u local_ai_video_factory/scripts/caption_probe_text.py --analyses prev/probe/probe.json \
+            --model "$MODEL" --out probe_text
+          cat probe_text/*.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Luu ket qua
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: caption-text-${{ strategy.job-index }}
+          path: probe_text
+          retention-days: 7

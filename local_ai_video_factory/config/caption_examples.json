@@ -1,0 +1,113 @@
+{
+  "_ghi_chu": "Caption MAU (few-shot) cho buoc viet caption. Moi mau = 1 canh hay gap + caption 3 nen tang dung giong kenh. Thay/them bang caption THAT ban thay hay (giu dung cau truc). 'tags' = tu khoa de chon mau gan voi video (so voi phan tich anh).",
+  "examples": [
+    {
+      "tags": ["truoc", "nguc", "bung", "tay", "trong phong", "khong ao"],
+      "scene": "Shirtless man indoors, faces camera, flexes chest and arms, then relaxes and flexes abs.",
+      "output": {
+        "tiktok": {"caption": "Chest up, arms tight, then the abs take over", "description": "A short front-facing posing run, moving from a chest flex into an abs hold.", "hashtags": ["#Physique", "#Flexing", "#AbsFlex", "#ChestDay"]},
+        "youtube_shorts": {"caption": "Front Pose Flexing: Chest, Arms and Abs", "description": "Front-on posing that shifts from upper-body tension to a focused abdominal flex.", "hashtags": ["#BodybuildingPosing", "#Physique", "#Flexing"]},
+        "instagram_reels": {"caption": "Two holds, two different looks. Which one hits harder?", "description": "Chest-and-arm tension first, then a relaxed stance into an abs flex.", "hashtags": ["#PhysiqueUpdate", "#FitnessCommunity", "#Posing", "#AbsFlex"]}
+      }
+    },
+    {
+      "tags": ["lung", "quay lung", "xo canh", "lat"],
+      "scene": "Man turns his back to the camera, spreads his lats, then raises both arms into a back double biceps.",
+      "output": {
+        "tiktok": {"caption": "Turn around, open the lats, arms up", "description": "Back-facing pose that widens through the lats before finishing with both arms raised.", "hashtags": ["#BackPose", "#LatSpread", "#Physique", "#BackDay"]},
+        "youtube_shorts": {"caption": "Back Double Biceps and Lat Spread", "description": "A rear-view posing sequence showing back width and arm position from behind.", "hashtags": ["#BackDoubleBiceps", "#BodybuildingPosing", "#BackWorkout"]},
+        "instagram_reels": {"caption": "The back side gets its own moment today.", "description": "Lat spread first, then both arms up for the back double biceps.", "hashtags": ["#BackPose", "#Posing", "#PhysiqueCommunity", "#LatSpread"]}
+      }
+    },
+    {
+      "tags": ["tay", "bap tay", "bicep", "can canh"],
+      "scene": "Close framing on one arm as the man curls it into a biceps flex several times.",
+      "output": {
+        "tiktok": {"caption": "One arm, close up, full squeeze", "description": "Tight framing on a single biceps flex, repeated a few times.", "hashtags": ["#BicepsFlex", "#ArmDay", "#Flexing", "#Physique"]},
+        "youtube_shorts": {"caption": "Close-Up Biceps Flex", "description": "Camera stays tight on the arm while the biceps is flexed and released.", "hashtags": ["#Biceps", "#ArmWorkout", "#Flexing"]},
+        "instagram_reels": {"caption": "Camera in close so the arm does the talking.", "description": "A few slow biceps squeezes with nothing else in frame.", "hashtags": ["#BicepsFlex", "#ArmDay", "#FitnessCommunity", "#Posing"]}
+      }
+    },
+    {
+      "tags": ["phong tap", "gym", "thay ao", "coi ao", "ao dau"],
+      "scene": "In a gym, a man pulls off his jersey, adjusts his shorts and stands facing the camera.",
+      "output": {
+        "tiktok": {"caption": "Jersey off, straight into a quick stance check", "description": "Filmed between the machines: shirt comes off and he squares up to the camera.", "hashtags": ["#GymLife", "#Physique", "#ShirtlessCheck", "#GymTraining"]},
+        "youtube_shorts": {"caption": "Gym Physique Check After Taking the Jersey Off", "description": "A short clip in the gym showing the upper body once the shirt comes off.", "hashtags": ["#Physique", "#Gym", "#Bodybuilding"]},
+        "instagram_reels": {"caption": "Red kit on, red kit off, quick look in between.", "description": "Shot on the gym floor with the equipment in the background.", "hashtags": ["#GymLife", "#PhysiqueCheck", "#FitnessCommunity", "#Gym"]}
+      }
+    },
+    {
+      "tags": ["truoc", "tay sau dau", "bung", "dui", "abs and thigh"],
+      "scene": "Man places both hands behind his head and tightens his abs, one leg slightly forward.",
+      "output": {
+        "tiktok": {"caption": "Hands behind the head, everything braced", "description": "Classic abs-and-thigh setup: arms up, core locked, one leg forward.", "hashtags": ["#AbsAndThigh", "#AbsFlex", "#Physique", "#Posing"]},
+        "youtube_shorts": {"caption": "Abs and Thigh Pose", "description": "Front-facing hold with hands behind the head to show the midsection.", "hashtags": ["#BodybuildingPosing", "#Abs", "#Physique"]},
+        "instagram_reels": {"caption": "Arms up and the midsection does the rest.", "description": "One leg forward, hands behind the head, core held tight.", "hashtags": ["#AbsFlex", "#Posing", "#FitnessCommunity", "#Physique"]}
+      }
+    },
+    {
+      "tags": ["ben canh", "nghieng", "side chest", "nguc"],
+      "scene": "Man turns sideways to the camera, grabs one wrist and pushes his chest out.",
+      "output": {
+        "tiktok": {"caption": "Side angle, wrist locked, chest pushed forward", "description": "A side chest from profile, showing the chest and arm from the side.", "hashtags": ["#SideChest", "#Posing", "#Physique", "#ChestDay"]},
+        "youtube_shorts": {"caption": "Side Chest Pose From Profile", "description": "Side-on posing that shows chest thickness and the front arm.", "hashtags": ["#SideChest", "#BodybuildingPosing", "#Physique"]},
+        "instagram_reels": {"caption": "Profile view hits different on a side chest.", "description": "Wrist grabbed, chest up, filmed straight from the side.", "hashtags": ["#SideChest", "#PosingPractice", "#FitnessCommunity", "#Physique"]}
+      }
+    },
+    {
+      "tags": ["may tap", "keo cap", "tap", "phong tap", "lung"],
+      "scene": "Man does controlled reps on a cable pulldown machine in a gym.",
+      "output": {
+        "tiktok": {"caption": "Slow pulldowns, bar all the way to the chest", "description": "Controlled reps on the cable machine with a pause at the bottom.", "hashtags": ["#LatPulldown", "#BackWorkout", "#GymTraining", "#Gym"]},
+        "youtube_shorts": {"caption": "Lat Pulldown Reps on the Cable Machine", "description": "A short set of pulldowns filmed from the side in the gym.", "hashtags": ["#LatPulldown", "#BackWorkout", "#StrengthTraining"]},
+        "instagram_reels": {"caption": "Pulldowns at a pace you can actually count.", "description": "Each rep pulled to the chest and lowered under control.", "hashtags": ["#BackDay", "#GymTraining", "#FitnessCommunity", "#LatPulldown"]}
+      }
+    },
+    {
+      "tags": ["hit dat", "chong day", "san", "tap"],
+      "scene": "Man does a set of push-ups on the floor, filmed from the side.",
+      "output": {
+        "tiktok": {"caption": "Floor push-ups, chest close to the ground every rep", "description": "A side view of a steady push-up set without equipment.", "hashtags": ["#PushUps", "#ChestWorkout", "#Bodyweight", "#Fitness"]},
+        "youtube_shorts": {"caption": "Push-Up Set From the Side", "description": "Bodyweight push-ups filmed side-on to show range of motion.", "hashtags": ["#PushUps", "#BodyweightTraining", "#ChestWorkout"]},
+        "instagram_reels": {"caption": "No equipment needed for this one, just the floor.", "description": "A steady set of push-ups with a full lowering phase.", "hashtags": ["#PushUps", "#BodyweightWorkout", "#FitnessCommunity", "#ChestDay"]}
+      }
+    },
+    {
+      "tags": ["hai nguoi", "2 nguoi", "ban", "cung"],
+      "scene": "Two shirtless men stand side by side and flex their arms together for the camera.",
+      "output": {
+        "tiktok": {"caption": "Two physiques, one frame, same flex", "description": "Side-by-side arm flex filmed in one take.", "hashtags": ["#GymPartners", "#Flexing", "#Physique", "#GymLife"]},
+        "youtube_shorts": {"caption": "Side-by-Side Physique Comparison", "description": "Two people hold the same arm flex next to each other.", "hashtags": ["#Physique", "#Flexing", "#Bodybuilding"]},
+        "instagram_reels": {"caption": "Same pose, two very different builds.", "description": "Both lock in an arm flex at the same moment.", "hashtags": ["#GymPartners", "#PhysiqueComparison", "#FitnessCommunity", "#Posing"]}
+      }
+    },
+    {
+      "tags": ["di", "tien lai", "camera", "phong tap", "gym"],
+      "scene": "Man walks toward the camera in a gym, stops and does a quick front flex.",
+      "output": {
+        "tiktok": {"caption": "Walks into frame, stops, one quick flex", "description": "A short gym clip that ends on a front-facing flex.", "hashtags": ["#GymLife", "#Flexing", "#Physique", "#Gym"]},
+        "youtube_shorts": {"caption": "Quick Front Flex on the Gym Floor", "description": "He approaches the camera and finishes with an upper-body flex.", "hashtags": ["#Physique", "#Flexing", "#GymLife"]},
+        "instagram_reels": {"caption": "A three-second walk-up and the flex at the end.", "description": "Filmed on the gym floor with the racks behind him.", "hashtags": ["#Flexing", "#GymLife", "#FitnessCommunity", "#PhysiqueCheck"]}
+      }
+    },
+    {
+      "tags": ["vai", "truoc", "most muscular", "gong toan than"],
+      "scene": "Man leans slightly forward, brings his fists together in front of his waist and tenses his shoulders and arms.",
+      "output": {
+        "tiktok": {"caption": "Fists together, shoulders and traps fully loaded", "description": "A crab-style most muscular hold with the upper body tensed.", "hashtags": ["#MostMuscular", "#Posing", "#Shoulders", "#Physique"]},
+        "youtube_shorts": {"caption": "Most Muscular Pose", "description": "Forward-leaning pose with fists together to tense the shoulders and arms.", "hashtags": ["#MostMuscular", "#BodybuildingPosing", "#Physique"]},
+        "instagram_reels": {"caption": "Everything tightens at once in this one.", "description": "Slight lean, fists joined, shoulders and arms locked.", "hashtags": ["#MostMuscular", "#Posing", "#FitnessCommunity", "#Traps"]}
+      }
+    },
+    {
+      "tags": ["guong", "phong tap", "chup", "xoay"],
+      "scene": "Man checks his physique in a gym mirror, turning from front to side.",
+      "output": {
+        "tiktok": {"caption": "Mirror check, front then side", "description": "A gym-mirror look at the physique from two angles.", "hashtags": ["#MirrorCheck", "#Physique", "#GymLife", "#Posing"]},
+        "youtube_shorts": {"caption": "Gym Mirror Physique Check From Two Angles", "description": "Front view into side view, filmed through the gym mirror.", "hashtags": ["#Physique", "#GymMirror", "#Bodybuilding"]},
+        "instagram_reels": {"caption": "The mirror shows both angles in one turn.", "description": "A slow rotation from front-on to side-on.", "hashtags": ["#MirrorCheck", "#PhysiqueCommunity", "#GymLife", "#Posing"]}
+      }
+    }
+  ]
+}
