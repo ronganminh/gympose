@@ -147,6 +147,8 @@ def check(captions: dict | None, analysis: dict, examples: list[dict] | None = N
     evidence = strip_accents(json.dumps(analysis, ensure_ascii=False))
     back_ev = strip_accents(json.dumps([analysis.get(k) for k in BACK_FIELDS], ensure_ascii=False))
     no_pose = any(x in strip_accents(analysis.get("pose_details") or "") for x in NO_POSE)
+    acts = [strip_accents(a) for a in (analysis.get("actions") or []) if isinstance(a, str)]
+    back_share = (sum(any(n in a for n in BACK_EVIDENCE[:3]) for a in acts) / len(acts)) if acts else 0.0
     ex_grams = set()
     for e in examples or []:
         for _, t in _texts(e.get("output", {})):
@@ -165,6 +167,9 @@ def check(captions: dict | None, analysis: dict, examples: list[dict] | None = N
         m = re.search(BACK_PAT, low)
         if m and not any(re.search(r"\b" + re.escape(n) + r"\b", back_ev) for n in BACK_EVIDENCE):
             bad.append(f'{field}: "{m.group(0)}" but no action shows the back to the camera')
+        elif m and field.endswith(".caption") and acts and back_share < 0.34:
+            bad.append(f'{field}: headline is about the back ("{m.group(0)}") but only {back_share:.0%} of the actions '
+                       "face away; lead with what happens in most actions")
         m = re.search(POSE_NAMES, low) if no_pose else None
         if m:
             bad.append(f'{field}: names a pose ("{m.group(0)}") but the analysis says there is no clear pose')

@@ -78,3 +78,11 @@ def test_back_pose_needs_action_evidence_not_muscle_group():
 def test_home_gym_needs_gym_evidence():
     an = {"setting": "Phòng ngủ có giường"}
     assert any("home gym" in b for b in cw.check(_cap(desc="A home gym session."), an))
+
+
+def test_back_headline_needs_majority_of_actions():
+    an = {"actions": ["Đang đứng, đưa tay lên", "Nhìn thẳng vào camera", "Đang quay lưng, di chuyển",
+                      "Giơ tay lên cao", "Mở rộng hai tay", "Đưa hai tay lên đầu"], "pose_details": "Giơ tay"}
+    bad = cw.check(_cap(tt="Standing still, arms up, back to camera", desc="Arms raised, briefly turning around."), an)
+    assert any("headline is about the back" in b for b in bad)
+    assert not any("description" in b and "headline" in b for b in bad)      # description nhac thoang qua: OK
