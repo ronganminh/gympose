@@ -42,8 +42,13 @@ def main():
     ap.add_argument("--retries", type=int, default=1)
     ap.add_argument("--host", default="http://127.0.0.1:11434")
     a = ap.parse_args()
-    rows = [r for r in json.loads(Path(a.analyses).read_text(encoding="utf-8"))
-            if r.get("variant") == a.variant and isinstance(r.get("analysis"), dict) and "raw_output" not in r["analysis"]]
+    src = Path(a.analyses)
+    if src.is_dir():                     # thu muc artifact video-factory: <ten video>_caption.json
+        rows = [{"video": j.get("video"), "analysis": j.get("analysis"), "captions": j.get("captions")}
+                for j in (json.loads(f.read_text(encoding="utf-8")) for f in sorted(src.rglob("*_caption.json")))]
+    else:
+        rows = [r for r in json.loads(src.read_text(encoding="utf-8")) if r.get("variant") == a.variant]
+    rows = [r for r in rows if isinstance(r.get("analysis"), dict) and "raw_output" not in r["analysis"]]
     out = Path(a.out)
     out.mkdir(parents=True, exist_ok=True)
     tag = a.model.replace(":", "_").replace("/", "_")

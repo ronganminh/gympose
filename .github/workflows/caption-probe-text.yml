@@ -10,6 +10,9 @@ on:
       probe_run:
         description: "Run id caption-probe co artifact phan tich anh"
         default: "51497423039"
+      artifact:
+        description: "Ten artifact chua phan tich (caption-probe = probe.json; video-NN = *_caption.json cua video-factory)"
+        default: "caption-probe"
       models:
         description: "Model chu Ollama (JSON list)"
         default: '["qwen3-vl:4b-instruct","qwen3:8b","qwen3:14b"]'
@@ -44,7 +47,7 @@ jobs:
         with:
           run-id: ${{ inputs.probe_run }}
           github-token: ${{ github.token }}
-          name: caption-probe
+          name: ${{ inputs.artifact }}
           path: prev
 
       - name: Bat Ollama + tai model
@@ -62,7 +65,7 @@ jobs:
         env:
           MODEL: ${{ matrix.model }}
         run: |
-          python -u local_ai_video_factory/scripts/caption_probe_text.py --analyses prev/probe/probe.json \
+          python -u local_ai_video_factory/scripts/caption_probe_text.py --analyses "$( [ -f prev/probe/probe.json ] && echo prev/probe/probe.json || echo prev )" \
             --model "$MODEL" --out probe_text
           cat probe_text/*.md >> "$GITHUB_STEP_SUMMARY"
 

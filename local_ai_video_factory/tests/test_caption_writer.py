@@ -64,3 +64,17 @@ def test_write_retries_with_feedback():
 def test_center_stage_idiom_not_a_claim():
     assert cw.check(_cap(tt="Core locked and the abs take center stage"), AN) == []
     assert any("stage" in b for b in cw.check(_cap(tt="Abs ready for the stage"), AN))
+
+
+def test_back_pose_needs_action_evidence_not_muscle_group():
+    an = {"actions": ["Ngồi trên giường", "Đứng thẳng"], "muscle_groups": ["Cơ lưng"],
+          "pose_details": "Không có pose bodybuilding rõ ràng được ghi lại."}
+    bad = " ".join(cw.check(_cap(tt="Front pose, then a shift to back stance"), an))
+    assert "back stance" in bad and "no clear pose" in bad
+    an2 = dict(an, actions=["Đang quay lưng, giơ tay"], pose_details="Quay lưng, xoè cánh")
+    assert cw.check(_cap(tt="Turns around and opens the lats"), an2) == []
+
+
+def test_home_gym_needs_gym_evidence():
+    an = {"setting": "Phòng ngủ có giường"}
+    assert any("home gym" in b for b in cw.check(_cap(desc="A home gym session."), an))

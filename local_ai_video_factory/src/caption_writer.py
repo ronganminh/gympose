@@ -49,12 +49,31 @@ CLAIMS: list[tuple[str, str, tuple[str, ...]]] = [
     ("hit dat", r"\bpush-?ups?\b", ("hit dat", "chong day", "push")),
     ("ghe", r"\bbench\b", ("ghe", "bench")),
     ("ngoai troi", r"\boutdoors?\b|\boutside\b|\bbeach\b|\bpark\b", ("ngoai troi", "bai bien", "cong vien")),
-    ("quay lung", r"\bback pose|\blats?\b|\blat spread|\bback double|\bfrom behind|\brear\b", ("lung", "phia sau", "back")),
+    ("home gym", r"\bhome gym", ("phong tap", "gym", "may tap", "phong the hinh")),
     ("chan", r"\bquads?\b|\blegs?\b|\bcalves\b|\bglutes?\b|\bthighs?\b", ("chan", "dui", "bap chan", "mong")),
     ("khoi dong", r"\bwarm-?up", ("khoi dong", "warm")),
     ("sau buoi tap", r"\bafter (?:training|the workout|a workout|the session)|\bpost-?workout|\bpump\b", ("sau khi tap", "sau buoi tap", "sau tap", "pump")),
     ("thi dau", r"\bcompetition|\bcontest|(?<!center )(?<!centre )\bstage\b|\bshow day|\bprep\b", ("thi dau", "san khau", "competition")),
 ]
+
+
+# Quay lung: bang chung phai nam trong HANH DONG / tu the / goc quay - KHONG tinh "co lung" trong muscle_groups
+# (24/12: model viet "back pose" chi vi muscle_groups co "Co lung").
+BACK_PAT = (r"\bback pose|\bback stance|\bback to (?:the )?camera|\bback-facing|\bback double|\blat spread"
+            r"|\blats?\b|\bfrom behind|\brear\b|\bturns? around")
+BACK_EVIDENCE = ("quay lung", "phia sau", "sau lung", "back")
+BACK_FIELDS = ("actions", "pose_details", "camera_view", "visual_summary")
+# Phan tich ghi "khong co pose ro rang" -> khong duoc goi ten pose cu the
+POSE_NAMES = (r"\b(?:back|front|side) pose|\blat spread|\bdouble biceps|\bside chest|\bmost muscular"
+              r"|\babs and thigh|\bvacuum pose")
+NO_POSE = ("khong co pose", "khong ro pose", "khong co tu the")
+
+MAIN_ANGLE = """# MAIN ANGLE (read before writing)
+- Pick the main angle from what happens in MOST of the "actions". Something seen in only one action must not become
+  the headline; mention it at most once, as a passing detail.
+- "muscle_groups" only lists muscles that may be visible. It does NOT mean a pose for that muscle happened.
+- If "pose_details" says there is no clear pose, do not name bodybuilding poses. Describe the actual actions
+  (sitting, fixing hair, standing, raising the arms...) and the visible outfit or setting instead."""
 
 
 def strip_accents(s: str) -> str:
@@ -87,6 +106,7 @@ def build_prompt(analysis: dict, examples: list[dict], feedback: str = "") -> st
             "These are captions this channel likes, written for OTHER videos. Match their tone: short, concrete, "
             "varied openings, no hype. Do NOT copy their wording, and do NOT take any detail from them "
             "(poses, equipment, colours, setting) unless the analysis above shows it.\n\n" + ex)
+    parts.append(MAIN_ANGLE)
     parts.append(CAPTION_PROMPT)
     if feedback:
         parts.append("# FIX THESE PROBLEMS FROM YOUR PREVIOUS ANSWER\n" + feedback
@@ -125,6 +145,8 @@ def check(captions: dict | None, analysis: dict, examples: list[dict] | None = N
         if not isinstance(tags, list) or not tags:
             bad.append(f"{p}.hashtags is empty")
     evidence = strip_accents(json.dumps(analysis, ensure_ascii=False))
+    back_ev = strip_accents(json.dumps([analysis.get(k) for k in BACK_FIELDS], ensure_ascii=False))
+    no_pose = any(x in strip_accents(analysis.get("pose_details") or "") for x in NO_POSE)
     ex_grams = set()
     for e in examples or []:
         for _, t in _texts(e.get("output", {})):
@@ -140,6 +162,12 @@ def check(captions: dict | None, analysis: dict, examples: list[dict] | None = N
             m = re.search(pat, low)
             if m and not any(re.search(r"\b" + re.escape(n) + r"\b", evidence) for n in need):
                 bad.append(f'{field}: "{m.group(0)}" is not in the analysis ({name})')
+        m = re.search(BACK_PAT, low)
+        if m and not any(re.search(r"\b" + re.escape(n) + r"\b", back_ev) for n in BACK_EVIDENCE):
+            bad.append(f'{field}: "{m.group(0)}" but no action shows the back to the camera')
+        m = re.search(POSE_NAMES, low) if no_pose else None
+        if m:
+            bad.append(f'{field}: names a pose ("{m.group(0)}") but the analysis says there is no clear pose')
         if _ngrams(t) & ex_grams:
             bad.append(f"{field}: copied wording from the style reference")
     return bad
