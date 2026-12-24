@@ -60,7 +60,7 @@ CLAIMS: list[tuple[str, str, tuple[str, ...]]] = [
 # Quay lung: bang chung phai nam trong HANH DONG / tu the / goc quay - KHONG tinh "co lung" trong muscle_groups
 # (24/12: model viet "back pose" chi vi muscle_groups co "Co lung").
 BACK_PAT = (r"\bback pose|\bback stance|\bback to (?:the )?camera|\bback-facing|\bback double|\blat spread"
-            r"|\blats?\b|\bfrom behind|\brear\b|\bturns? around")
+            r"|\blats?\b|\bfrom behind|\brear\b|\bturns? around|\bturned back|\bback turned|\bturning (?:his |her )?back")
 BACK_EVIDENCE = ("quay lung", "phia sau", "sau lung", "back")
 BACK_FIELDS = ("actions", "pose_details", "camera_view", "visual_summary")
 # Phan tich ghi "khong co pose ro rang" -> khong duoc goi ten pose cu the
