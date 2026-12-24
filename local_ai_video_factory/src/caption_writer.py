@@ -73,7 +73,9 @@ MAIN_ANGLE = """# MAIN ANGLE (read before writing)
   the headline; mention it at most once, as a passing detail.
 - "muscle_groups" only lists muscles that may be visible. It does NOT mean a pose for that muscle happened.
 - If "pose_details" says there is no clear pose, do not name bodybuilding poses. Describe the actual actions
-  (sitting, fixing hair, standing, raising the arms...) and the visible outfit or setting instead."""
+  (sitting, fixing hair, standing, raising the arms...) and the visible outfit or setting instead.
+- "brief_moments" (if present) happened only for a moment. Never put them in a caption; at most one short mention in
+  one description."""
 
 
 def strip_accents(s: str) -> str:
@@ -94,6 +96,25 @@ def pick_examples(analysis: dict, examples: list[dict], k: int = 4) -> list[dict
     scored = [(sum(t in text for t in e.get("tags", [])), -i, e) for i, e in enumerate(examples)]
     scored.sort(key=lambda x: (x[0], x[1]), reverse=True)
     return [e for _, _, e in scored[:k]]
+
+
+MINOR_SHARE = 1 / 3       # hanh dong quay lung chiem < 1/3 so hanh dong = chi tiet thoang qua
+
+
+def writer_view(analysis: dict) -> dict:
+    """Ban phan tich dua cho model VIET: tach hanh dong quay lung hiem gap sang 'brief_moments' va bo 'co lung'
+    khoi muscle_groups -> model 8B khong con chu 'quay lung' de bam vao lam y chinh (24/12: 1/6 hanh dong quay lung
+    ma ca 3 caption deu viet 'back to camera'). check() van so voi ban phan tich GOC."""
+    acts = [a for a in (analysis.get("actions") or []) if isinstance(a, str)]
+    back = [a for a in acts if any(n in strip_accents(a) for n in BACK_EVIDENCE[:3])]
+    if not acts or not back or len(back) / len(acts) >= MINOR_SHARE:
+        return analysis
+    v = dict(analysis)
+    v["actions"] = [a for a in acts if a not in back]
+    v["muscle_groups"] = [m for m in (analysis.get("muscle_groups") or [])
+                          if "lung" not in strip_accents(m) and "back" not in strip_accents(m)]
+    v["brief_moments"] = ["Briefly turns away from the camera (a passing moment, not the focus of the video)"]
+    return v
 
 
 def build_prompt(analysis: dict, examples: list[dict], feedback: str = "") -> str:
@@ -196,7 +217,7 @@ def write_captions(chat: Callable[[str], str], analysis: dict, examples: list[di
     ex = pick_examples(analysis, examples or [], k) if examples else []
     feedback, history, best = "", [], None
     for i in range(retries + 1):
-        cap = parse_json(chat(build_prompt(analysis, ex, feedback)))
+        cap = parse_json(chat(build_prompt(writer_view(analysis), ex, feedback)))
         issues = check(cap, analysis, ex)
         history.append({"captions": cap, "issues": issues})
         if cap is not None and (best is None or len(issues) < len(best["issues"])):

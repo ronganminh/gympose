@@ -86,3 +86,17 @@ def test_back_headline_needs_majority_of_actions():
     bad = cw.check(_cap(tt="Standing still, arms up, back to camera", desc="Arms raised, briefly turning around."), an)
     assert any("headline is about the back" in b for b in bad)
     assert not any("description" in b and "headline" in b for b in bad)      # description nhac thoang qua: OK
+
+
+def test_writer_view_moves_rare_back_action_to_brief_moments():
+    an = {"actions": ["Đang đứng, đưa tay lên", "Nhìn thẳng vào camera", "Đang quay lưng, di chuyển",
+                      "Giơ tay lên cao", "Mở rộng hai tay", "Đưa hai tay lên đầu"],
+          "muscle_groups": ["Cơ vai", "Cơ cánh tay", "Cơ lưng"]}
+    v = cw.writer_view(an)
+    assert len(v["actions"]) == 5 and not any("quay lưng" in a for a in v["actions"])
+    assert v["muscle_groups"] == ["Cơ vai", "Cơ cánh tay"] and v["brief_moments"]
+    assert an["actions"][2] == "Đang quay lưng, di chuyển"                      # ban goc khong bi sua
+    prompt = cw.build_prompt(v, [])
+    assert "quay lưng" not in prompt and "brief_moments" in prompt
+    many = dict(an, actions=["Quay lưng", "Quay lưng, xoè cánh", "Đứng"])
+    assert cw.writer_view(many) is many                                       # quay lung la chinh -> giu nguyen
