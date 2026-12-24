@@ -1,0 +1,89 @@
+name: caption-probe
+
+# DO KHA THI caption (chua tich hop vao video-factory): lay video DA EDIT tu artifact cua 1 lan chay
+# video-factory, chay 2 giai doan (phan tich anh -> viet caption) cua notebook Local_Vision_Caption_Benchmark
+# bang Ollama qwen3-vl tren CPU runner, do thoi gian + kiem tra JSON. Script: scripts/caption_probe.py
+
+on:
+  workflow_dispatch:
+    inputs:
+      source_run:
+        description: "Run id video-factory co artifact video da edit"
+        default: "51330822510"
+      artifacts:
+        description: "Mau ten artifact can lay (glob)"
+        default: "video-0[1-3]"
+      n:
+        description: "So video toi da dem do"
+        default: "3"
+      variants:
+        description: "Bien the <so frame>x<canh dai>, cach nhau dau phay"
+        default: "6x768,4x512"
+
+permissions:
+  contents: read
+  packages: read
+  actions: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 240
+    container:
+      image: ghcr.io/ronganminh/gympose:v1
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ github.token }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Lay video da edit
+        uses: actions/download-artifact@v4
+        with:
+          run-id: ${{ inputs.source_run }}
+          github-token: ${{ github.token }}
+          pattern: ${{ inputs.artifacts }}
+          path: vids
+
+      - name: Ten model AI
+        id: aimodel
+        run: |
+          echo "name=$(python -c "import yaml;print(yaml.safe_load(open('local_ai_video_factory/config/settings.yaml',encoding='utf-8'))['model']['name'])")" >> "$GITHUB_OUTPUT"
+          nproc; free -g | head -2; find vids -name '*.mp4' | head
+
+      - name: Cache model AI (Ollama)
+        uses: actions/cache@v4
+        with:
+          path: ~/.ollama/models
+          key: ollama-docker-${{ steps.aimodel.outputs.name }}
+
+      - name: Bat Ollama + tai model AI
+        env:
+          MODEL: ${{ steps.aimodel.outputs.name }}
+        run: |
+          mkdir -p ~/.ollama/models
+          OLLAMA_MODELS=$HOME/.ollama/models nohup ollama serve > ollama_serve.log 2>&1 &
+          for i in $(seq 1 60); do curl -sf http://127.0.0.1:11434/api/version >/dev/null && break; sleep 1; done
+          ollama --version
+          ollama pull "$MODEL"
+
+      - name: Do caption
+        env:
+          MODEL: ${{ steps.aimodel.outputs.name }}
+        run: |
+          python -u local_ai_video_factory/scripts/caption_probe.py --videos vids --out probe \
+            --n "${{ inputs.n }}" --variants "${{ inputs.variants }}" --model "$MODEL"
+          cat probe/probe.md >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Luu ket qua
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: caption-probe
+          path: |
+            probe
+            ollama_serve.log
+          retention-days: 7
