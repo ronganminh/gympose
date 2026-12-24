@@ -107,6 +107,7 @@ jobs:
       - name: Kiem tra moi truong
         run: |
           df -h / | tail -1
+          echo "CPU: $(nproc) x $(grep -m1 'model name' /proc/cpuinfo | cut -d: -f2)"; free -g | head -2
           ffmpeg -version | head -1
           python -c "import cv2, torch, ultralytics; print('opencv', cv2.__version__, '| torch', torch.__version__, '| ultralytics', ultralytics.__version__)"
 
