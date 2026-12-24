@@ -186,7 +186,15 @@ def front_face(img, kp) -> bool:
     import cv2
     global _FACE
     if _FACE is None:
-        _FACE = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+        try:                              # ban OpenCV trong Docker image thieu objdetect -> bo qua buoc nay
+            _FACE = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+            if _FACE.empty():
+                raise RuntimeError("khong doc duoc haarcascade")
+        except (AttributeError, RuntimeError, cv2.error) as e:
+            _FACE = False
+            print(f"  !! khong co bo do mat Haar ({e}) -> bo qua kiem tra mat nhin thang", flush=True)
+    if _FACE is False:
+        return False
     sw = max(float(np.linalg.norm(kp[5, :2] - kp[6, :2])), 1.0)
     cx, top = (kp[5, 0] + kp[6, 0]) / 2, min(kp[5, 1], kp[6, 1])
     h, w = img.shape[:2]
