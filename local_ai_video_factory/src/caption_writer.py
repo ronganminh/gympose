@@ -33,7 +33,7 @@ BANNED = [
     "no distractions", "energy is unmatched", "vibe is different", "no fancy setup", "no fancy gear",
     "clean form", "solid form", "pure focus", "the gym life", "solid effort", "real strength",
     "just the grind", "the grind", "gym vibes", "vibes", "no filters", "no hype", "raw, real",
-    "all you need", "showing off", "on point", "goals", "level up", "next level", "speaks for itself",
+    "all you need", "showing off", "on point", "goals", "level up", "next level", "speaks for itself", "speak for themselves", "speaks for themselves",
 ]
 BAD_OPENINGS = ("just ", "another ", "when ", "from ", "nothing but ", "this is ")
 
@@ -53,7 +53,7 @@ CLAIMS: list[tuple[str, str, tuple[str, ...]]] = [
     ("chan", r"\bquads?\b|\blegs?\b|\bcalves\b|\bglutes?\b|\bthighs?\b", ("chan", "dui", "bap chan", "mong")),
     ("khoi dong", r"\bwarm-?up", ("khoi dong", "warm")),
     ("sau buoi tap", r"\bafter (?:training|the workout|a workout|the session)|\bpost-?workout|\bpump\b", ("sau khi tap", "sau buoi tap", "sau tap", "pump")),
-    ("thi dau", r"\bcompetition|\bcontest|\bstage\b|\bshow day|\bprep\b", ("thi dau", "san khau", "competition")),
+    ("thi dau", r"\bcompetition|\bcontest|(?<!center )(?<!centre )\bstage\b|\bshow day|\bprep\b", ("thi dau", "san khau", "competition")),
 ]
 
 

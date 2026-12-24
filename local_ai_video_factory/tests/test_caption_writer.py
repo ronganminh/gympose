@@ -59,3 +59,8 @@ def test_write_retries_with_feedback():
     assert r["issues"] == [] and r["tries"] == 2
     assert "FIX THESE PROBLEMS" in calls[1] and "vibes" in calls[1]
     assert "STYLE REFERENCE" in calls[0]
+
+
+def test_center_stage_idiom_not_a_claim():
+    assert cw.check(_cap(tt="Core locked and the abs take center stage"), AN) == []
+    assert any("stage" in b for b in cw.check(_cap(tt="Abs ready for the stage"), AN))
