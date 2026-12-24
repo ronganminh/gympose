@@ -15,5 +15,10 @@ RUN curl -fsSL --retry 3 https://github.com/ollama/ollama/releases/download/v${O
  && rm -rf /usr/lib/ollama/*cuda* /usr/lib/ollama/*rocm* /usr/lib/ollama/*vulkan* /usr/lib/ollama/mlx*
 COPY requirements.lock /opt/requirements.lock
 RUN pip install --no-cache-dir -r /opt/requirements.lock
+# OpenCV 5 bo bo do mat Haar (CascadeClassifier) khoi ban thuong -> thay bang ban contrib CUNG phien ban
+# (back_photos.py can de loai pose nhin thang bi YOLO nham la quay lung)
+RUN pip uninstall -y opencv-python opencv-python-headless \
+ && pip install --no-cache-dir opencv-contrib-python-headless==5.1.0.95 \
+ && python -c "import cv2; c=cv2.CascadeClassifier(cv2.data.haarcascades+'haarcascade_frontalface_default.xml'); assert not c.empty(); print('haar ok', cv2.__version__)"
 RUN ffmpeg -version | head -1 && ollama --version \
  && python -c "import cv2, torch, sklearn, ultralytics, faster_whisper, gdown, scenedetect; print(cv2.__version__, torch.__version__, ultralytics.__version__)"

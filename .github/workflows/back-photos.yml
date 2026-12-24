@@ -64,7 +64,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 300
     container:
-      image: ghcr.io/ronganminh/gympose:v1
+      image: ghcr.io/ronganminh/gympose:v2
       credentials:
         username: ${{ github.actor }}
         password: ${{ github.token }}
