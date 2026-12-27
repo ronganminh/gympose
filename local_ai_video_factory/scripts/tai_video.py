@@ -1,8 +1,9 @@
 """Tai video thanh pham tu GitHub Actions (artifact) -> giai nen lay .mp4 + anh -> xoa zip.
 
 Moi lan tai dua vao thu muc theo NGAY TAI:  <out>/2026-12-10/video.mp4
-                                             <out>/2026-12-10/video_caption.txt   (neu job co viet caption)
                                              <out>/2026-12-10/anh/<ten video>_01.jpg
+                                             <out>/2026-12-10/anh_lung/<ten video>_lung_01.jpg  (run back-photos)
+                                             <out>/caption_tat_ca.txt  (gom moi file _caption.txt roi xoa file le)
 Caption GOM CHUNG (cong don moi lan tai, khong trung video):
     <out>/caption_tat_ca.csv  (mo bang Excel)  +  <out>/caption_tat_ca.json
     <out>/<ngay>/caption.csv  (chi video tai hom do)
@@ -34,6 +35,7 @@ from pathlib import Path
 
 REPO = "ronganminh/gympose"
 WORKFLOW = "video-factory.yml"
+WORKFLOWS = ("video-factory.yml", "back-photos.yml")   # Enter de trong -> tai ca 2 loai
 DEFAULT_OUT = Path.home() / "Videos" / "VideoFactory"
 
 
@@ -56,8 +58,11 @@ def run_ids(items: list[str]) -> list[str]:
 
 
 def recent_runs(repo: str, limit: int) -> list[dict]:
-    return gh_json("run", "list", "-R", repo, "-w", WORKFLOW, "-L", str(limit),
-                   "--json", "databaseId,status,conclusion,createdAt")
+    runs = []
+    for wf in WORKFLOWS:
+        runs += gh_json("run", "list", "-R", repo, "-w", wf, "-L", str(limit),
+                        "--json", "databaseId,status,conclusion,createdAt")
+    return sorted(runs, key=lambda r: r["createdAt"])
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -173,6 +178,66 @@ def merge_captions(out: Path, day: Path, new_rows: list[dict]) -> int:
     return len(rows)
 
 
+TXT_SEP = "\n\n" + "#" * 70 + "\n\n"
+
+
+def _read_blocks(f: Path) -> dict:
+    """caption_tat_ca.txt -> {ten video: khoi text} (giu thu tu)."""
+    if not f.exists():
+        return {}
+    body = f.read_text(encoding="utf-8-sig", errors="replace")
+    blocks = body.split(TXT_SEP)
+    if blocks and blocks[0].startswith("TONG "):
+        blocks[0] = blocks[0].split("\n\n", 1)[1] if "\n\n" in blocks[0] else ""
+    out = {}
+    for b in blocks:
+        b = b.strip()
+        m = re.search(r"^CAPTION - (.+)$", b, re.M)
+        if m:
+            out[m.group(1).strip()] = b
+    return out
+
+
+def _write_blocks(dst: Path, blocks: dict) -> bool:
+    try:
+        dst.write_text(f"TONG {len(blocks)} VIDEO\n\n" + TXT_SEP.join(blocks.values()) + "\n",
+                       encoding="utf-8-sig")
+        return True
+    except PermissionError:
+        print(f"  !! {dst} dang mo -> chua ghi duoc (giu file _caption.txt le, lan sau gom tiep)")
+        return False
+
+
+def merge_txt(out: Path, day: Path | None = None) -> int:
+    """Cong don moi <video>_caption.txt le vao <out>/caption_tat_ca.txt + <ngay>/caption_tat_ca.txt
+    cua dung ngay do, roi XOA file le (noi dung da nam trong file gom). Tra ve tong so video."""
+    files = sorted(out.rglob("*_caption.txt"), key=lambda f: (f.parent.name, f.name))
+    master_f = out / "caption_tat_ca.txt"
+    master = _read_blocks(master_f)
+    if not files:
+        return len(master)
+    by_day: dict[Path, list] = {}
+    for f in files:
+        by_day.setdefault(f.parent, []).append(f)
+    new = {}
+    for d, fs in by_day.items():
+        blocks = {}
+        for f in fs:
+            b = f"[{d.name}]\n" + f.read_text(encoding="utf-8", errors="replace").strip()
+            m = re.search(r"^CAPTION - (.+)$", b, re.M)
+            blocks[m.group(1).strip() if m else f.name] = b
+        day_f = d / "caption_tat_ca.txt"
+        day_blocks = _read_blocks(day_f)
+        day_blocks.update(blocks)
+        if _write_blocks(day_f, day_blocks):
+            new.update({k: (v, f) for (k, v), f in zip(blocks.items(), fs)})
+    master.update({k: v for k, (v, _) in new.items()})
+    if _write_blocks(master_f, master):
+        for _, f in new.values():
+            f.unlink(missing_ok=True)
+    return len(master)
+
+
 def download_run(repo: str, rid: str, out: Path, day: Path, state: dict, keep_plan: bool,
                  keep_img: bool, token: str, caps: list | None = None) -> int:
     arts = gh_json("api", f"repos/{repo}/actions/runs/{rid}/artifacts?per_page=100")["artifacts"]
@@ -221,7 +286,8 @@ def download_run(repo: str, rid: str, out: Path, day: Path, state: dict, keep_pl
                     if "clips" in rel.parts[:-1]:
                         dst = unique(day / "clips" / name)
                     elif is_img:                           # anh/<ten video>_01.jpg (khong thu muc con)
-                        dst = unique(day / "anh" / name)
+                        lung = a["name"].startswith("anh-lung") or "anh_lung" in rel.parts[:-1]
+                        dst = unique(day / ("anh_lung" if lung else "anh") / name)
                     else:
                         dst = unique(day / name)
                     dst.parent.mkdir(parents=True, exist_ok=True)
@@ -260,11 +326,16 @@ def main(argv: list[str] | None = None) -> int:
     if not shutil.which("gh"):
         print("Chua cai GitHub CLI. Cai:  winget install GitHub.cli   roi chay:  gh auth login")
         return 2
-    tok = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True)
+    # Uu tien tai khoan chu repo (vd ronganminh): tai khoan dang "active" cua gh co the la acc khac / bi khoa.
+    owner = args.repo.split("/")[0]
+    tok = subprocess.run(["gh", "auth", "token", "-u", owner], capture_output=True, text=True)
+    if tok.returncode or not tok.stdout.strip():
+        tok = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True)
     token = tok.stdout.strip()
     if tok.returncode or not token:
         print("GitHub CLI chua dang nhap. Chay:  gh auth login")
         return 2
+    os.environ["GH_TOKEN"] = token  # moi lenh gh ben duoi dung token nay
     out = Path(args.out).expanduser()
     out.mkdir(parents=True, exist_ok=True)
     state_file = out / ".da_tai.json"
@@ -298,6 +369,9 @@ def main(argv: list[str] | None = None) -> int:
         n = merge_captions(out, day, caps)
         nfix = sum(bool(r["can_sua"]) for r in caps)
         print(f"Caption: +{len(caps)} video ({nfix} can sua) -> {out / 'caption_tat_ca.csv'} (tong {n} video)")
+    ntxt = merge_txt(out)
+    if ntxt:
+        print(f"Caption .txt da gom vao {out / 'caption_tat_ca.txt'} (tong {ntxt} video, da xoa file le)")
     if args.open:
         target = day if day.exists() else out
         if hasattr(os, "startfile"):

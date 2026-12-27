@@ -212,6 +212,7 @@ def refine(src: str, m: dict, model, span: float = 0.4) -> dict | None:
     """Doc frame goc quanh khoanh khac, chon frame net nhat van quay lung. -> {t, img, kp, sharp} / None."""
     from gympose import pose_features as pf
     from src import photo_enhance as pe
+    from src.skin import is_shirt
     w, h, fps = pe.video_info(src)
     t0 = max(0.0, m["t"] - span)
     frames = pe.read_frames(src, t0, int(round(2 * span * fps)) + 1, (w, h))
@@ -220,8 +221,8 @@ def refine(src: str, m: dict, model, span: float = 0.4) -> dict | None:
         for k, (f, r) in enumerate(zip(frames[s0:s0 + 8], model.predict(frames[s0:s0 + 8], imgsz=640,
                                                                           verbose=False)), s0):
             kp = pf._primary_person(r)
-            if kp is None or back_score(kp, f.shape[1]) is None or front_face(f, kp):
-                continue
+            if kp is None or back_score(kp, f.shape[1]) is None or front_face(f, kp) or is_shirt(f, kp):
+                continue                                    # khong quay lung / thay mat / mac ao
             s = _sharp(f, kp)
             if best is None or s > best["sharp"]:
                 best = {"t": t0 + k / fps, "img": f, "kp": kp, "sharp": s}

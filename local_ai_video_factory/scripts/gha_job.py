@@ -172,6 +172,34 @@ def extract(raws: list[Path], work: Path, labels: list[str], min_seg: float, bat
     return n
 
 
+def drop_shirt_clips(inp: Path, work: Path) -> int:
+    """Clip POSE ma nguoi MAC AO (trung vi ti le da than < SKIN_MIN) -> bo khoi inp (chuyen vao
+    work/clip_mac_ao). Clip TAP giu nguyen. Tra so clip da bo."""
+    try:
+        if str(REPO) not in sys.path:
+            sys.path.insert(0, str(REPO))
+        from gympose import pose_features as pf
+        from src.skin import SKIN_MIN, clip_skin
+        model = pf.get_model()
+    except Exception as e:                              # noqa: BLE001
+        log(f"  (loc ao: khong dung duoc ({e}) -> giu het clip)")
+        return 0
+    bad = work / "clip_mac_ao"
+    n = 0
+    for name, lab in sorted(CLIP_LABEL.items()):
+        c = inp / name
+        if lab != "POSE" or not c.exists():
+            continue
+        v = clip_skin(str(c), model)
+        if v is not None and v < SKIN_MIN:
+            bad.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(c), bad / name)
+            del CLIP_LABEL[name]
+            n += 1
+            log(f"  bo clip mac ao: {name} (da than {v:.2f})")
+    return n
+
+
 CLIP_LABEL: dict[str, str] = {}      # ten clip -> nhan gympose (POSE/TAP), de chon anh tu clip POSE
 CLIP_SRC: dict[str, tuple[str, float]] = {}   # ten clip -> (video goc, giay bat dau) -> doc frame goc lam anh
 COVER: dict[str, dict] = {}          # ten video thanh pham -> anh so 1 (clip, giay) -> dua len dau video
@@ -203,7 +231,8 @@ def _score_pool(segs: list[tuple[str, float, float, bool]]) -> list[tuple[dict, 
     cac doan). Tra [(row, frame)] da sap xep tot -> xau; row["clip"] = chi so doan."""
     import numpy as np
     from gympose import pick_photos as pp
-    pool = []
+    from src.skin import is_shirt
+    pool, n_shirt = [], 0
     for ci, (src, a, b, is_pose) in enumerate(segs):
         frames, fps = _read_range(src, a, b)
         ranked, _m = pp.rank(pp.measure_frames(frames, fps), len(frames), muc="bat_ky")
@@ -217,9 +246,15 @@ def _score_pool(segs: list[tuple[str, float, float, bool]]) -> list[tuple[dict, 
             kp = r.get("kp")
             if kp is not None and kp[5, 2] >= 0.5 and kp[6, 2] >= 0.5 and frames[r["idx"]].shape[1]:
                 r["subject_x"] = float((kp[5, 0] + kp[6, 0]) / 2 / frames[r["idx"]].shape[1])
-            r["kpn"], r["hand_face"] = _pose_shape(r.pop("kp", None))
+            kp = r.pop("kp", None)
+            if is_shirt(frames[r["idx"]], kp):         # mac ao -> pose khong thay co -> bo
+                n_shirt += 1
+                continue
+            r["kpn"], r["hand_face"] = _pose_shape(kp)
             pool.append((r, frames[r["idx"]]))
         del frames
+    if n_shirt:
+        log(f"    (bo {n_shirt} frame mac ao)")
     if not pool:
         return []
 
@@ -582,6 +617,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--target-duration", type=float, default=0, help="giay; 0 = theo settings.yaml")
     ap.add_argument("--videos", type=int, default=1, help="so video ra tu MOI file goc (clip khac nhau)")
     ap.add_argument("--images", type=int, default=3, help="so anh chup tu MOI video thanh pham (0 = khong)")
+    ap.add_argument("--keep-shirt", action="store_true", help="khong loc clip POSE mac ao")
     ap.add_argument("--keep-clips", action="store_true", help="chep ca clip da cat vao ket qua")
     ap.add_argument("--no-cover", action="store_true",
                     help="khong dua doan chua anh so 1 len dau video (mac dinh co: anh bia Instagram)")
@@ -646,6 +682,11 @@ def main(argv: list[str] | None = None) -> int:
         labels = [x.strip().upper() for x in args.labels.split(",") if x.strip()]
         n = extract(raws, work, labels, args.min_seg, args.batch, inp)
         log(f"{n} clip {'/'.join(labels)}")
+        if n and not args.keep_shirt:
+            k = drop_shirt_clips(inp, work)
+            log(f"Loc ao: bo {k} clip POSE mac ao")
+            if k and not any(inp.glob("*.mp4")):
+                print("::warning::Tat ca clip deu la POSE mac ao -> khong con clip de dung video", flush=True)
         if not n:
             log("!! Khong cat duoc clip nao -> edit thang tu video goc")
             for p in raws:
